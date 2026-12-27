@@ -106,6 +106,7 @@ uv run tenfence run --data sample --out out-sample
 | `uv run tenfence serve --demo` | Adds the side-by-side replay, on made-up patients |
 | `uv run tenfence serve --demo --synthetic-store out` | The same replay on your own store, as in the README's picture. Only for made-up patients |
 | `uv run python check/measure_guard.py --store out` | Measures what the guard stops and what it costs, in about 35 seconds |
+| `uv run python check/replay_page.py --store out` | Writes the replay as one web page without a server, `docs/index.html`. Only for made-up patients |
 | `uv run pytest` | Runs the tests, which never need the hackathon data |
 
 `uv run tenfence run --help` lists the options, such as `--no-shift` to keep true dates.
