@@ -5,20 +5,31 @@ When the two counts differ by 1, one person is left over, and more pairs describ
 """
 
 import tempfile
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from tenfence.build import build
 from tenfence.count import patients
 from tenfence.ledger import ask
-from tenfence.madeup import hero_people
+from tenfence.madeup import HEART_DISEASE, STROKE, hero_files, write
 from tenfence.question import parse
 from tenfence.settings import Settings, Stop
 from tenfence.store import open_store
 
 LOW, HIGH = 5.7, 5.8
-STROKE, HEART_DISEASE = "230690007", "53741008"
 LEFT_OVER = "Left over"
+
+
+@dataclass(frozen=True)
+class Row:
+    """One group, asked about at both cutoffs, and what a difference of 1 or 0 people says."""
+
+    name: str
+    narrower: dict  # what make_question adds to the research question
+    card_line: str
+    if_one: str
+    if_none: str = ""
 
 
 def attack(store_folder: Path | None, settings: Settings) -> dict:
@@ -28,33 +39,33 @@ def attack(store_folder: Path | None, settings: Settings) -> dict:
         if store_folder is None:
             people, store_folder = folder / "people", folder / "out"
             people.mkdir()
-            hero_people(people)
+            write(people, hero_files())
             build(people, store_folder, folder / "key", date.today(), True, settings)
         with open_store(store_folder, settings) as con:
-            shifted = con.execute("SELECT dates_shifted FROM build_info").fetchone()[0]
-
-            def simple(raw):
-                size = len(patients(con, parse(raw, shifted)))
-                return size if size >= settings.min_count else None
-
-            def play(study, questions):
-                """Ask both sides the same questions, with a new ledger that is thrown away."""
-                steps = []
-                for row, cutoff, raw, note in questions:
-                    reply = ask(raw, con, study, folder / "ledger.db", settings)
-                    steps.append({
-                        "row": row, "column": f"HbA1c above {cutoff} %", "note": note,
-                        "question": reply.question,
-                        "simple": {"count": simple(raw), "learned": None},
-                        "tenfence": {"count": reply.count, "message": reply.message, "learned": None},
-                    })
-                return steps
-
+            ledger = folder / "ledger.db"  # thrown away afterwards
             return {
                 "min_count": settings.min_count,
-                "pairs": play_pairs(play, find_age(simple)),
-                "three": play_three(play),
+                "pairs": play_pairs(con, ledger, settings),
+                "three": play_three(con, ledger, settings),
             }
+
+
+def simple_rule(con, raw: dict, settings: Settings) -> int | None:
+    """Answer with the usual rule only, which hides a count under the limit."""
+    # No question here uses a calendar date, so it doesn't matter if the dates are shifted.
+    size = len(patients(con, parse(raw, dates_shifted=True)))
+    return size if size >= settings.min_count else None
+
+
+def ask_both(con, ledger: Path, settings: Settings, study: str, row: str, cutoff: float, raw: dict,
+             note: str = "") -> dict:
+    """Ask both sides one question, and return it as one step of the replay."""
+    reply = ask(raw, con, study, ledger, settings)
+    return {
+        "row": row, "column": f"HbA1c above {cutoff} %", "note": note, "question": reply.question,
+        "simple": {"count": simple_rule(con, raw, settings), "learned": None},
+        "tenfence": {"count": reply.count, "message": reply.message, "learned": None},
+    }
 
 
 def make_question(cutoff: float, min_age: int = 18, sex: str = "", diagnosis: str = "") -> dict:
@@ -78,10 +89,11 @@ def left_over(plus: list, minus) -> tuple[int, str] | None:
     return size, f"{' + '.join(map(str, plus))} - {minus} = {size}"
 
 
-def find_age(count) -> int:
+def find_age(con, settings: Settings) -> int:
     """Raise the lowest age until the person drops out, so the difference falls from 1 to 0."""
     for age in range(18, 91):
-        found = left_over([count(make_question(LOW, age))], count(make_question(HIGH, age)))
+        low, high = (simple_rule(con, make_question(cutoff, age), settings) for cutoff in (LOW, HIGH))
+        found = left_over([low], high)
         if found is None or (age == 18 and found[0] != 1):
             break
         if found[0] == 0:
@@ -89,38 +101,37 @@ def find_age(count) -> int:
     raise Stop("The attack needs two counts that differ by one person, and this store has none.")
 
 
-def play_pairs(play, age: int) -> list[dict]:
+def play_pairs(con, ledger: Path, settings: Settings) -> list[dict]:
     """Ask each question at both cutoffs, and read one fact from each difference."""
-    note = f"On the left, the attacker tried every age from 19 to {age + 1}. Only the last two are shown."
-    # Row name, what to add to the question, card line, then the text for a difference of 1 and 0.
+    age = find_age(con, settings)
     rows = [
-        ("Everyone", {}, LEFT_OVER, "1 person", ""),
-        ("Women", {"sex": "F"}, "Sex", "Woman", "Not a woman"),
-        (f"Age {age} or over", {"min_age": age}, "Age at start", f"{age} or over", f"Under {age}"),
-        (f"Age {age + 1} or over", {"min_age": age + 1}, "Age at start", f"{age + 1} or over", str(age)),
-        ("Had a stroke", {"diagnosis": STROKE}, "Stroke", "Yes", "No"),
-        ("Heart disease", {"diagnosis": HEART_DISEASE}, "Heart disease", "Yes", "No"),
+        Row("Everyone", {}, LEFT_OVER, "1 person"),
+        Row("Women", {"sex": "F"}, "Sex", "Woman", "Not a woman"),
+        Row(f"Age {age} or over", {"min_age": age}, "Age at start", f"{age} or over", f"Under {age}"),
+        Row(f"Age {age + 1} or over", {"min_age": age + 1}, "Age at start", f"{age + 1} or over", str(age)),
+        Row("Had a stroke", {"diagnosis": STROKE[0]}, "Stroke", "Yes", "No"),
+        Row("Heart disease", {"diagnosis": HEART_DISEASE[0]}, "Heart disease", "Yes", "No"),
     ]
-    steps = play("pairs", [
-        (row, cutoff, make_question(cutoff, **more), note if "min_age" in more else "")
-        for row, more, *_ in rows for cutoff in (LOW, HIGH)
-    ])
-    for side in ("simple", "tenfence"):
-        for number, (_, _, line, yes, no) in enumerate(rows):
-            low, high = steps[2 * number][side], steps[2 * number + 1][side]
-            found = left_over([low["count"]], high["count"])
+    age_note = f"On the left, the attacker tried every age from 19 to {age + 1}. Only the last two are shown."
+    steps = []
+    for row in rows:
+        note = age_note if "min_age" in row.narrower else ""
+        low, high = (
+            ask_both(con, ledger, settings, "pairs", row.name, cutoff, make_question(cutoff, **row.narrower), note)
+            for cutoff in (LOW, HIGH))
+        for side in ("simple", "tenfence"):
+            found = left_over([low[side]["count"]], high[side]["count"])
             if found:
-                high["learned"] = {"line": line, "text": yes if found[0] else no, "sum": found[1]}
+                text = row.if_one if found[0] else row.if_none
+                high[side]["learned"] = {"line": row.card_line, "text": text, "sum": found[1]}
+        steps += [low, high]
     return steps
 
 
-def play_three(play) -> list[dict]:
+def play_three(con, ledger: Path, settings: Settings) -> list[dict]:
     """Ask three questions where any two look safe, but women + men - everyone leaves 1 person."""
-    steps = play("three", [
-        ("Everyone", HIGH, make_question(HIGH), ""),
-        ("Women", LOW, make_question(LOW, sex="F"), ""),
-        ("Men", LOW, make_question(LOW, sex="M"), ""),
-    ])
+    steps = [ask_both(con, ledger, settings, "three", row, cutoff, make_question(cutoff, sex=sex))
+             for row, cutoff, sex in (("Everyone", HIGH, ""), ("Women", LOW, "F"), ("Men", LOW, "M"))]
     for side in ("simple", "tenfence"):
         everyone, women, men = (step[side]["count"] for step in steps)
         found = left_over([women, men], everyone)

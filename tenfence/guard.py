@@ -6,14 +6,16 @@ Any two of these look safe, but 27 + 39 - 65 = 1, which is one person between 5.
 
 Rule 3, adds_up, looks for every such sum in six steps:
 1. Write one row of 0s and 1s per question, with one column per patient.
-2. Merge patients whose columns are identical, and remember how many each merged column holds.
-3. Reduce the rows with exact fractions until each has a column where it has 1 and the others have 0.
+2. Merge patients whose columns are identical, and remember how many people each column holds.
+3. Reduce the rows with exact fractions until each has a special column, where it has 1 and the
+   other rows have 0.
 4. If a row disappears, earlier answers already settle the new question, so refuse.
-5. In those special columns a real group shows only 0 or 1, so each row is in the mix or out of it.
-6. Try every in-or-out mix, and refuse if one is all 0s and 1s and holds 1 to 9 people.
+5. A mix of the rows counts the people in a row's special column as many times as it uses that row.
+   So list every way to use the rows that counts fewer than 10 in the special columns.
+6. Refuse if one of them counts nobody a negative or a broken number of times, and totals 1 to 9.
 
-It checks weighted sums only. Knowing that people come in whole numbers can still give a group
-away, and test_a_known_limit_whole_people_can_still_give_a_group_away shows how.
+Covered: every sum that counts each person 0, 1, 2 or more times and totals under 10.
+Not covered: ranges, what a person already knows, and what a refusal itself gives away.
 """
 
 from dataclasses import dataclass
@@ -22,13 +24,15 @@ from math import lcm
 
 import numpy as np
 
+MOST_MIXES = 2_100_000  # a full study of 15 answers has at most 2,042,975 mixes at a limit of 10
+
 
 @dataclass(frozen=True)
 class Finding:
     """Why an answer was refused, for the owner only."""
 
-    rule: str  # "small_group", "near_repeat" or "adds_up"
-    group_size: int  # 0 when earlier answers already settle the question
+    rule: str  # "small_group", "near_repeat", "adds_up" or "too_many_mixes"
+    total: int  # what is left over, or 0 when earlier answers already settle the question
     mix: list[tuple[Fraction, int]]  # (weight, question number), where 0 is everyone
 
 
@@ -59,38 +63,63 @@ def near_repeat(groups: list[frozenset], min_count: int) -> Finding | None:
 
 
 def adds_up(groups: list[frozenset], min_count: int) -> Finding | None:
-    """Rule 3: some mix of the answers is exactly one group that is too small."""
+    """Rule 3: some mix of the answers leaves a total that is too small."""
     # Steps 1 and 2.
     table = np.array([[person in group for person in groups[0]] for group in groups], dtype=int)
     columns, people = np.unique(table, axis=1, return_counts=True)
-    width = len(people)
-
-    # Step 3. The extra columns on the right record how much of each question a row holds.
-    rows = np.hstack([columns, np.eye(len(groups), dtype=int)]) * Fraction(1)
-    for i in range(len(rows)):
-        filled = np.flatnonzero(rows[i, :width])
-        if len(filled) == 0:  # step 4
-            return Finding("adds_up", 0, as_mix(rows[i, width:]))
-        special = filled[0]
-        rows[i] /= rows[i, special]
-        for j in range(len(rows)):
-            if j != i and rows[j, special] != 0:
-                rows[j] -= rows[j, special] * rows[i]
+    rows, weights, special = reduce_rows(columns, people)
+    if len(special) < len(rows):  # step 4, where row number len(special) disappeared
+        return Finding("adds_up", 0, as_mix(weights[len(special)]))
 
     # Whole numbers are faster than fractions, so from here on 1 is written as `one`.
-    one = lcm(*(value.denominator for value in rows[:, :width].flat))
-    whole = (rows[:, :width] * one).astype(np.int64)
+    one = lcm(*(value.denominator for value in rows.flat))
+    rows = (rows * one).astype(np.int64)
 
-    # Steps 5 and 6. Each row doubles the list of sizes: the mixes without it, then with it.
-    sizes = np.zeros(1, dtype=np.int64)
-    for size in whole @ people:
-        sizes = np.concatenate([sizes, sizes + size])
-    for number in np.flatnonzero((sizes > 0) & (sizes < min_count * one)):
-        chosen = [i for i in range(len(rows)) if number >> i & 1]
-        group = whole[chosen].sum(axis=0)
-        if np.all((group == 0) | (group == one)):
-            return Finding("adds_up", int(sizes[number]) // one, as_mix(rows[chosen, width:].sum(axis=0)))
-    return None
+    # Step 5. Each line of `uses` says how many times that mix uses each row.
+    uses = np.zeros((1, len(rows)), dtype=np.int16)
+    counted = np.zeros(1, dtype=np.int64)  # people counted in the special columns
+    for row, crowd in enumerate(people[special]):
+        longer, sizes = [], []
+        for times in range((min_count - 1) // crowd + 1):
+            fits = counted + times * crowd < min_count
+            more = uses[fits]
+            more[:, row] = times
+            longer.append(more)
+            sizes.append(counted[fits] + times * crowd)
+        uses, counted = np.concatenate(longer), np.concatenate(sizes)
+        if len(uses) > MOST_MIXES:  # only with a higher limit or more answers, so refuse to be safe
+            return Finding("too_many_mixes", 0, [])
+
+    # Step 6. Look at 10 columns at a time, because most mixes fail early.
+    totals = uses @ (rows @ people)
+    uses = uses[(totals > 0) & (totals < min_count * one)]
+    for start in range(0, len(people), 10):
+        mixes = uses @ rows[:, start:start + 10]
+        uses = uses[np.all((mixes >= 0) & (mixes % one == 0), axis=1)]
+    if len(uses) == 0:
+        return None
+    return Finding("adds_up", int(uses[0] @ rows @ people) // one, as_mix(uses[0] @ weights))
+
+
+def reduce_rows(columns: np.ndarray, people: np.ndarray) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """Step 3: return the reduced rows, how much of each question they hold, and their special columns."""
+    rows = columns * Fraction(1)  # turns every number into an exact fraction
+    weights = np.eye(len(rows), dtype=int) * Fraction(1)
+    special = []
+    for i in range(len(rows)):
+        filled = np.flatnonzero(rows[i])
+        if len(filled) == 0:
+            break
+        # Any filled column works. The one with the most people leaves the fewest mixes to try.
+        column = filled[np.argmax(people[filled])]
+        special.append(column)
+        share = rows[i, column]
+        rows[i], weights[i] = rows[i] / share, weights[i] / share
+        for j in range(len(rows)):
+            share = rows[j, column]
+            if j != i and share != 0:
+                rows[j], weights[j] = rows[j] - share * rows[i], weights[j] - share * weights[i]
+    return rows, weights, special
 
 
 def as_mix(weights) -> list[tuple[Fraction, int]]:

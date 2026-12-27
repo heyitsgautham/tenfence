@@ -4,7 +4,7 @@
 
 # [start]                        # the earliest dated record of this drug or diagnosis
 # drug = "metformin"             # a generic name in small letters, or an RxNorm code
-# diagnosis = "44054006"         # or a SNOMED code, but only one of the two
+# diagnosis = "44054006"         # or a SNOMED code. Use only one of the two, and a list means any
 # min_age = 18                   # age on that day, 0 to 90
 # max_age = 64
 # on_or_after = 2015-01-01       # only on a store built with --no-shift
@@ -30,3 +30,7 @@ diagnosis = "44054006"           # one code, or a list of up to 10 that means an
 # min_age = 18
 # max_age = 64
 # min_times = 2                  # on at least this many different dates
+
+# [[has]]
+# lab = "72166-2"                # smoking status
+# is = "Never smoker"            # a text result, as written in tenfence/rules/texts.csv

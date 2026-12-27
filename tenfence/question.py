@@ -7,11 +7,12 @@ from dataclasses import dataclass, fields
 from datetime import date
 from pathlib import Path
 
-from tenfence.settings import Stop, rule_rows
+from tenfence.settings import CODE_SHAPES, Stop, rule_rows
 
 DIAGNOSES = {row["code"]: row["name"] for row in rule_rows("diagnoses.csv")}
 GENERICS = {name for row in rule_rows("drugs.csv") for name in row["generic"].split("|")}
 LABS = {row["code"]: row for row in rule_rows("units.csv")}
+TEXTS = {(row["code"], row["value"]) for row in rule_rows("texts.csv")}
 
 SEXES = {"F": "female", "M": "male"}
 RACES = ("asian", "black", "hawaiian", "native", "other", "white")
@@ -41,7 +42,7 @@ class Start:
     """The start event, which is the earliest dated row that matches."""
 
     kind: str  # "drug" or "diagnosis"
-    name: str  # a generic drug name or a code
+    names: tuple[str, ...]  # any one of these generic names or codes, in sorted order
     min_age: int | None = None
     max_age: int | None = None
     on_or_after: date | None = None
@@ -63,6 +64,7 @@ class Has:
 
     kind: str  # "diagnosis", "drug" or "lab"
     names: tuple[str, ...]  # any one of these, in sorted order
+    text: str | None = None  # the field `is`, a name that Python keeps for itself
     above: float | None = None
     at_least: float | None = None
     below: float | None = None
@@ -152,33 +154,33 @@ def day(value) -> date:
     return value
 
 
-def drug(value) -> str:
-    if type(value) is not str or not (value in GENERICS or re.fullmatch("[0-9]{1,8}", value)):
-        raise Wrong("must be a generic name from rules/drugs.csv in small letters, or an RxNorm code")
+def code(kind: str, known, allowed: str):
+    def check(value) -> str:
+        if type(value) is not str or not (value in known or re.fullmatch(CODE_SHAPES[kind], value)):
+            raise Wrong(f"must be {allowed}")
+        return value
+    return check
+
+
+def text(value) -> str:
+    if type(value) is not str:
+        raise Wrong("must be text, in quotes")
     return value
 
 
-def diagnosis(value) -> str:
-    if type(value) is not str or not re.fullmatch("[0-9]{6,18}", value):
-        raise Wrong("must be a SNOMED code of 6 to 18 digits, in quotes")
-    return value
-
-
-def lab(value) -> str:
-    if type(value) is not str or not (
-        value in LABS or re.fullmatch("[0-9]{1,7}-[0-9]|[0-9]{6,18}", value)
-    ):
-        raise Wrong('must be a lab code such as "4548-4", in quotes')
-    return value
-
-
+drug = code("drug", GENERICS,
+            "a generic name from rules/drugs.csv in small letters, or an RxNorm code in quotes")
+diagnosis = code("diagnosis", (), "a SNOMED code of 6 to 18 digits, in quotes")
+lab = code("lab", LABS, 'a lab code such as "4548-4", in quotes')
 AGES = {"min_age": whole(0, 90), "max_age": whole(0, 90)}
-START_FIELDS = {"drug": drug, "diagnosis": diagnosis, **AGES, "on_or_after": day, "before": day}
+START_FIELDS = {"drug": list_of(drug), "diagnosis": list_of(diagnosis), **AGES,
+                "on_or_after": day, "before": day}
 PATIENT_FIELDS = {"sex": one_of(SEXES), "race": one_of(RACES), "ethnicity": one_of(ETHNICITIES)}
 HAS_FIELDS = {
     "diagnosis": list_of(diagnosis),
     "drug": list_of(drug),
     "lab": list_of(lab),
+    "is": text,
     **dict.fromkeys(LIMITS, number),
     "when": one_of(WHEN),
     "within_days": whole(1, 36500),
@@ -240,6 +242,10 @@ def parse_has(block, where: str, has_start: bool, problems: list[str]) -> Has | 
                             "so it can't be compared with a number")
         elif len({LABS[name]["unit"] for name in names}) > 1:
             problems.append(f"{where}.lab mixes units, so one number can't fit every lab in it")
+    if "is" in values:
+        values["text"] = values.pop("is")
+        if kind != "lab" or not all((name, values["text"]) in TEXTS for name in names):
+            problems.append(f"{where}.is isn't a value of this lab in rules/texts.csv")
     return Has(kind, names, **values)
 
 
@@ -297,7 +303,7 @@ def english(question: Question) -> str:
 
 def start_text(start: Start) -> str:
     verb = "started" if start.kind == "drug" else "were first diagnosed with"
-    text = f"{verb} {name_text(start.kind, start.name)}{age_text(start)}"
+    text = f"{verb} {names_text(start)}{age_text(start)}"
     if start.on_or_after:
         text += f" on or after {start.on_or_after}"
     if start.before:
@@ -312,11 +318,13 @@ def patient_text(patient: PatientRule) -> str:
 
 
 def has_text(has: Has) -> str:
-    names = " or ".join(name_text(has.kind, name) for name in has.names)
+    names = names_text(has)
     if has.kind == "lab":
         limits = [f"{words} {number_text(getattr(has, field))}"
                   for field, words in LIMITS.items() if getattr(has, field) is not None]
         text = f"at least 1 {names} result" if has.min_times == 1 else f"{names} results"
+        if has.text:
+            text += f' of "{has.text}"'
         if limits:
             unit = LABS[has.names[0]]["unit"]
             # A unit such as {score} is only a label for a plain count.
@@ -345,12 +353,14 @@ def age_text(block: Start | Has) -> str:
     return f" at age {block.min_age} to {block.max_age}"
 
 
-def name_text(kind: str, name: str) -> str:
-    if kind == "diagnosis":
-        return f"{DIAGNOSES[name]} ({name})" if name in DIAGNOSES else f"diagnosis code {name}"
-    if kind == "lab":
-        return LABS[name]["name"] if name in LABS else f"lab code {name}"
-    return name if name in GENERICS else f"RxNorm code {name}"
+def names_text(block: Start | Has) -> str:
+    def words(name: str) -> str:
+        if block.kind == "diagnosis":
+            return f"{DIAGNOSES[name]} ({name})" if name in DIAGNOSES else f"diagnosis code {name}"
+        if block.kind == "lab":
+            return LABS[name]["name"] if name in LABS else f"lab code {name}"
+        return name if name in GENERICS else f"RxNorm code {name}"
+    return " or ".join(words(name) for name in block.names)
 
 
 def number_text(value: float) -> str:

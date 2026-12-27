@@ -7,7 +7,7 @@ from itertools import combinations
 
 import pytest
 
-from tenfence import ledger
+from tenfence import cli, ledger
 from tenfence.ledger import CLOSED, ask, explain
 from tenfence.question import LABS, BadQuestion
 from tenfence.settings import Settings, Stop
@@ -146,18 +146,63 @@ def test_a_crash_gives_no_reply_and_leaves_no_record(study, monkeypatch):
     assert study(about(100001)).count == 50  # and the lock is free again
 
 
-def test_explain_uses_only_the_earlier_answers_and_saves_nothing(study):
-    for code, first, last in [(100001, 1, 66), (100002, 0, 27), (100003, 27, 66), (100004, 100, 200)]:
+def test_explain_gives_the_sum_from_earlier_answers_only_and_saves_nothing(study):
+    for code, first, last in [(100001, 1, 66), (100002, 0, 27), (100003, 27, 66), (100004, 100, 200),
+                              (100005, 0, 60)]:
         add_group(study.con, code, first, last)
         study(about(code))
+    add_group(study.con, 100006, 1, 27)
+    add_group(study.con, 100007, 200, 300)
     before = records(study)
-    finding = study(about(100003), how=explain)
-    assert (finding.rule, finding.group_size) == ("adds_up", 1)
-    assert finding.mix == [(-1, 1), (1, 2), (1, 3)]
-    assert study(about(100001), how=explain) is None
-    assert study(about(100004), how=explain) is None
-    assert study(about(100999), how=explain).rule == "small_group"
+
+    def why(code):
+        return study(about(code), how=explain)
+
+    assert why(100003) == [
+        "This sum leaves 1, and it counts nobody below zero:",
+        "-1 x 65  Patients who have diagnosis code 100001 on any date.",
+        "+1 x 27  Patients who have diagnosis code 100002 on any date.",
+        "+1 x 39  this question"]
+    assert why(100001) == why(100004) == ["No rule refuses this question."]
+    assert why(100005) == [
+        "7 people are in only one of these two groups:",
+        "65  Patients who have diagnosis code 100001 on any date.",
+        "60  this question"]
+    add_group(study.con, 100008, 100, 201)
+    assert why(100008)[0] == "1 person is in only one of these two groups:"
+    assert why(100999) == ["This group has 0 people, and the limit is 10."]
     assert records(study) == before
+
+
+def test_explain_a_question_that_is_already_settled(study):
+    add_group(study.con, 100001, 0, 140)
+    add_group(study.con, 100002, 140, 300)
+    study(about(100001))
+    study(about(100002))
+    assert study(about(100002), how=explain) == [
+        "Earlier answers already give this count, because this sum is always 0:",
+        "-1 x 300  everyone",
+        "+1 x 140  Patients who have diagnosis code 100001 on any date.",
+        "+1 x 160  this question"]
+
+
+def test_the_explain_option_prints_the_reason_after_the_refusal(study, tmp_path, monkeypatch, capsys):
+    add_group(study.con, 100001, 0, 50)
+    add_group(study.con, 100002, 8, 50)
+    study.con.close()
+    monkeypatch.chdir(tmp_path)  # the command keeps its ledger in the current folder
+    for code in (100001, 100002):
+        (tmp_path / f"{code}.toml").write_text(f'[[has]]\ndiagnosis = "{code}"')
+    assert cli.main(["ask", "100001.toml", "--out", "."]) == 0
+    assert "Owner only" not in capsys.readouterr().out
+    assert cli.main(["ask", "100002.toml", "--out", ".", "--explain"]) == 3
+    refusal, reason = capsys.readouterr().out.split("Owner only, so don't share this part.\n")
+    assert "8 people" not in refusal
+    assert reason == ("8 people are in only one of these two groups:\n"
+                      "50  Patients who have diagnosis code 100001 on any date.\n"
+                      "42  this question\n")
+    assert cli.main(["ask", "100001.toml", "--out", ".", "--explain"]) == 0
+    assert "No rule refuses this question." in capsys.readouterr().out
 
 
 def test_20_requests_at_once_never_answer_two_close_questions(study, settings, tmp_path):

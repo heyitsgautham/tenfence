@@ -169,8 +169,13 @@ const joined = text => text.replaceAll(" %", "\u00a0%");
 const NO_COUNT = "No count given";
 const HEADINGS = {refused: NO_COUNT, closed: "Study closed", invalid: "Not a valid question",
                   stopped: "Study stopped", error: "Something went wrong"};
+// What the page says when the server finds a problem in one of its three fields.
+const FIELD_HELP = {
+  "start.drug": "The drug must be a generic name, such as metformin.",
+  "start.min_age": "The age must be a whole number from 0 to 90.",
+  "has[1].above": "The HbA1c cutoff must be a number, such as 5.7.",
+};
 let waiting = false;
-
 
 /* Send a number as a number, and anything else as typed, so the server can say what is wrong. */
 const typed = text => text.trim() && Number.isFinite(Number(text)) ? Number(text) : text;
@@ -183,7 +188,8 @@ function show(reply) {
   if (answered) result.append(make("small", " patients"));
   // The heading already says "No count given", so don't repeat it in the message.
   $("#message").textContent = (reply.message || "").replace(NO_COUNT + ". ", "");
-  $("#problems").replaceChildren(...(reply.problems || []).map(problem => make("li", problem)));
+  $("#problems").replaceChildren(...(reply.problems || []).map(
+    problem => make("li", FIELD_HELP[problem.split(" ")[0]] || problem)));
   $("#read-back").textContent = joined(reply.question || "");
   $("#reply").hidden = false;
 }

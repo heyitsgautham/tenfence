@@ -66,6 +66,10 @@ def test_asked_lists_the_study_so_far(client):
     '["Rosa Planted"]',
     '"Rosa Planted"',
     '{"start": Rosa Planted',
+    b'{"Rosa Planted": "\xff"}',
+    '{"Rosa Planted": ' + "[" * 60_000,
+    '{"start": {"min_age": ' + "9" * 5000 + "}}",
+    '{"start": {"drug": "Rosa \\ud800"}}',
     "",
 ])
 def test_bad_question_is_never_repeated(client, body):
@@ -119,8 +123,44 @@ def test_page_works_offline(client):
         assert path in page and client.get(path).status_code == 200
 
 
-def test_questions(client, research_question):
-    assert client.get("/questions").json()["metformin.toml"] == research_question
+def test_a_body_that_is_too_long_or_has_no_length_is_refused(client):
+    def pieces():
+        yield b'{"patient": '
+        yield b'{"sex": "F"}}'
+
+    for body in ('{"patient": {"sex": "' + "F" * 64 * 1024 + '"}}', pieces()):
+        reply = client.post("/count", content=body, headers={"Content-Type": "application/json"})
+        assert reply.status_code == 413
+        assert reply.json().keys() == {"status", "problems"}
+    padded = '{"patient": {"sex": "F"}}'.ljust(64 * 1024)
+    assert client.post("/count", content=padded, headers={"Content-Type": "application/json"}).json()["count"] == 25
+
+
+def test_the_page_has_plain_words_for_each_of_its_fields(client):
+    bad = {"start": {"drug": "x", "min_age": "x"}, "has": [{"diagnosis": "44054006"}, {"lab": "4548-4", "above": "x"}]}
+    problems = client.post("/count", json=bad).json()["problems"]
+    page = (PACKAGE / "page.html").read_text("utf-8")
+    assert len(problems) == 3
+    for problem in problems:
+        assert f'"{problem.split(" ")[0]}": "The ' in page
+
+
+def test_an_unknown_address_has_our_own_error_shape(client):
+    reply = client.get("/zebra")
+    assert (reply.status_code, reply.json()) == (404, {"status": "error"})
+
+
+def test_asked_still_lists_a_calendar_question_after_a_rebuild_with_shifted_dates(client, tiny_store):
+    tiny_store.execute("UPDATE build_info SET dates_shifted = false")
+    tiny_store.execute("""INSERT INTO medications (patient_id, generics, start_date)
+                          SELECT patient_id, ['metformin'], '2015-05-01' FROM patients WHERE sex = 'F'""")
+    calendar = {"start": {"drug": "metformin", "before": "2016-01-01"}}
+    assert client.post("/count", json=calendar).json()["count"] == 25
+    tiny_store.execute("UPDATE build_info SET dates_shifted = true")
+    asked = client.get("/asked")
+    assert asked.status_code == 200
+    assert asked.json()["asked"][0]["question"] == "Patients who started metformin before 2016-01-01."
+    assert client.post("/count", json=WOMEN).status_code == 409
 
 
 def test_demo_route_needs_the_demo(client, tiny_store, tmp_path, settings, steps):

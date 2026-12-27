@@ -37,6 +37,9 @@ def test_the_research_question_in_english(research_question):
      "do not have a prescription for RxNorm code 860975 or metformin on any date"),
     ({"has": [{**LAB, "at_least": 6, "below": 6.25, "min_times": 2, "min_age": 40, "max_age": 50}]},
      "have HbA1c results at or above 6 and below 6.25 % at age 40 to 50 on at least 2 different dates"),
+    ({"start": {"drug": ["simvastatin", "atorvastatin"]}}, "started atorvastatin or simvastatin"),
+    ({"has": [{"lab": "72166-2", "is": "Never smoker"}]},
+     'have at least 1 lab code 72166-2 result of "Never smoker" on any date'),
     ({"start": {"drug": "metformin"}, "has": [{**LAB, "when": "after", "within_days": 30}]},
      "started metformin and have at least 1 HbA1c result on a later day than the start "
      "and within 30 days of it"),
@@ -96,7 +99,12 @@ def test_a_date_from_toml_and_from_json_are_the_same():
     ({"has": [{"diagnosis": 44054006}]}, "in quotes"),
     ({"has": [{"diagnosis": "٤٤٠٥٤٠٠٦"}]}, "6 to 18 digits"),  # digits, but not 0 to 9
     ({"has": [{"drug": "zebra"}]}, "rules/drugs.csv"),
-    ({"start": {"drug": ["metformin"]}}, "rules/drugs.csv"),
+    ({"start": {"drug": ["metformin", "zebra"]}}, "rules/drugs.csv"),
+    ({"start": {"drug": []}}, "1 to 10"),
+    ({"has": [{"lab": "72166-2", "is": "zebra"}]}, "has[0].is isn't a value of this lab"),
+    ({"has": [{"lab": ["72166-2", "4548-4"], "is": "Never smoker"}]}, "has[0].is isn't a value"),
+    ({"has": [{"drug": "metformin", "is": "Never smoker"}]}, "has[0].is isn't a value"),
+    ({"has": [{"lab": "72166-2", "is": ["Never smoker"]}]}, "must be text"),
     ({"has": [{"diagnosis": "44054006", "above": 5}]}, "only for a lab"),
     ({"has": [LAB, {"lab": "99-9", "above": 5}]}, "has[1].lab has no row in rules/units.csv"),
     ({"has": [{"lab": ["4548-4", "2085-9"], "above": 5}]}, "mixes units"),
@@ -162,7 +170,9 @@ def store(tiny_store):
         INSERT INTO observations (patient_id, code, date, age, value) VALUES
             ('P-1', '4548-4', '2015-05-01', 40, 7.0), ('P-1', '4548-4', '2015-05-31', 40, 5.7),
             ('P-1', '4548-4', '2015-05-31', 40, 5.7), ('P-2', '4548-4', '2015-04-30', 16, 9.0),
-            ('P-2', '4548-4', '2015-05-02', 17, 5.8), ('P-3', '4548-4', '2015-05-02', 90, NULL)
+            ('P-2', '4548-4', '2015-05-02', 17, 5.8), ('P-3', '4548-4', '2015-05-02', 90, NULL);
+        INSERT INTO observations (patient_id, code, date, text_value) VALUES
+            ('P-3', '72166-2', '2015-05-02', 'Never smoker'), ('P-4', '72166-2', '2015-05-02', 'Former smoker')
     """)
     return tiny_store
 
@@ -185,6 +195,10 @@ def with_start(**has):
     ({"start": {**METFORMIN, "before": "2015-05-01"}}, ""),
     ({"start": {**METFORMIN, "before": "2015-05-02"}}, "124"),
     ({"start": {"diagnosis": "44054006"}}, "1"),  # a start needs a date
+    ({"start": {"drug": ["222", "metformin"], "max_age": 40}}, "12"),
+    ({"start": {"drug": ["glipizide", "222"]}}, "23"),
+    ({"has": [{"lab": "72166-2"}]}, "34"),
+    ({"has": [{"lab": "72166-2", "is": "Never smoker"}]}, "3"),
     ({"patient": {"sex": "F"}}, "13"),
     ({"patient": {"sex": "F", "race": "black"}}, "1"),
     ({"has": [{"diagnosis": "44054006"}]}, "12"),  # a blank date still counts on any date

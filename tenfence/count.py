@@ -9,7 +9,7 @@ RECORDS = {
     "lab": ("observations", "date", "age"),
 }
 # How a record's day must compare with the patient's start day.
-WHEN = {"before": "<", "on_or_before": "<=", "after": ">", "on_or_after": ">="}
+COMPARE = {"before": "<", "on_or_before": "<=", "after": ">", "on_or_after": ">="}
 
 
 def everyone(con, schema: str = "main") -> frozenset[str]:
@@ -27,7 +27,7 @@ def patients(con, question: Question, schema: str = "main") -> frozenset[str]:
         found &= started(con, question.start, schema)
     if question.patient:
         rule = question.patient
-        where, values = tests({"sex =": rule.sex, "race =": rule.race, "ethnicity =": rule.ethnicity})
+        where, values = conditions_sql({"sex =": rule.sex, "race =": rule.race, "ethnicity =": rule.ethnicity})
         found &= ids(con, f"SELECT patient_id FROM {schema}.patients WHERE {where}", values)
     for has in question.has:
         matched = having(con, has, question.start, schema)
@@ -38,7 +38,7 @@ def patients(con, question: Question, schema: str = "main") -> frozenset[str]:
 def started(con, start: Start, schema: str) -> frozenset[str]:
     """Return the patients whose first matching record fits the start block."""
     first_days, names = start_days(start, schema)
-    where, values = tests({
+    where, values = conditions_sql({
         "start_age >=": start.min_age,
         "start_age <=": start.max_age,
         "start_day >=": start.on_or_after,
@@ -55,7 +55,8 @@ def having(con, has: Has, start: Start | None, schema: str) -> frozenset[str]:
         first_days, values = start_days(start, schema)
         sql += f" JOIN ({first_days}) USING (patient_id)"
     # A blank day, age or value fails every test on it, so that record doesn't match.
-    where, limits = tests({
+    where, limits = conditions_sql({
+        "text_value =": has.text,
         "value >": has.above,
         "value >=": has.at_least,
         "value <": has.below,
@@ -64,10 +65,10 @@ def having(con, has: Has, start: Start | None, schema: str) -> frozenset[str]:
         f"{age} <=": has.max_age,
         f"abs({day} - start_day) <=": has.within_days,
     })
-    named, names = any_of(has.kind, has.names)
+    named, names = names_sql(has.kind, has.names)
     sql += f" WHERE {where} AND {named}"
     if has.when != "any":
-        sql += f" AND {day} {WHEN[has.when]} start_day"
+        sql += f" AND {day} {COMPARE[has.when]} start_day"
     sql += " GROUP BY patient_id"
     values = values + limits + names
     if has.min_times > 1:  # only then, because a record with no day still counts once
@@ -79,20 +80,20 @@ def having(con, has: Has, start: Start | None, schema: str) -> frozenset[str]:
 def start_days(start: Start, schema: str) -> tuple[str, list]:
     """Return SQL for each patient's earliest dated record that matches, and its values."""
     table, day, age = RECORDS[start.kind]
-    named, names = any_of(start.kind, (start.name,))
+    named, names = names_sql(start.kind, start.names)
     # A patient's lowest age is the age on their earliest day.
     return (f"SELECT patient_id, min({day}) AS start_day, min({age}) AS start_age"
             f" FROM {schema}.{table} WHERE {day} IS NOT NULL AND {named} GROUP BY patient_id"), names
 
 
-def any_of(kind: str, names: tuple[str, ...]) -> tuple[str, list]:
+def names_sql(kind: str, names: tuple[str, ...]) -> tuple[str, list]:
     """Return SQL that is true for a record with any of these names, and its values."""
     if kind == "drug":  # a drug can be asked for by generic name or by code
         return "(list_contains(?, code) OR list_has_any(generics, ?))", [list(names), list(names)]
     return "list_contains(?, code)", [list(names)]
 
 
-def tests(limits: dict) -> tuple[str, list]:
+def conditions_sql(limits: dict) -> tuple[str, list]:
     """Join the tests that have a limit with AND, and return them with their limits."""
     used = {test: limit for test, limit in limits.items() if limit is not None}
     return " AND ".join(f"{test} ?" for test in used) or "true", list(used.values())
