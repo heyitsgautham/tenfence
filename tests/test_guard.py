@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from tenfence.guard import check, near_repeat, small_group
+from tenfence.guard import check, keep_small_totals, list_mixes, near_repeat, small_group
 
 
 def people(*parts):
@@ -67,6 +67,20 @@ def test_half_weights_are_found():
     finding = check(EVERYONE, answered, y | small, 10)
     assert (finding.rule, finding.total) == ("adds_up", 5)
     assert finding.mix == [(Fraction(-1, 2), 1), (Fraction(1, 2), 2), (Fraction(1, 2), 3)]
+
+
+def test_step_5_lists_every_mix_under_the_limit():
+    # The special columns hold 1 and 2 people, so a mix may count at most 3 of them.
+    mixes = list_mixes(np.array([1, 2]), 4)
+    assert sorted(mixes.tolist()) == [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0]]
+
+
+def test_step_6_keeps_small_totals_that_count_nobody_a_negative_or_broken_number_of_times():
+    # Here 1 is written as 2, so the last column holds -1 and a half. All columns hold 1 person.
+    rows, people = np.array([[2, 0, -2], [0, 2, 1]]), np.array([1, 1, 1])
+    mixes = np.array([[0, 0], [1, 0], [0, 1], [1, 2], [0, 2], [1, 4]])
+    # [0, 0] totals 0, [1, 0] has a negative, [0, 1] has a half, and [1, 4] totals 6.
+    assert keep_small_totals(mixes, rows, people, 2, 6).tolist() == [[1, 2], [0, 2]]
 
 
 def ways_to_count(crowds, under):

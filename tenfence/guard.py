@@ -6,7 +6,8 @@ The example to remember, with made-up patients:
     women above 5.7 = 27,  men above 5.7 = 39,  everyone above 5.8 = 65
 Any two of these look safe, but 27 + 39 - 65 = 1, which is one person between 5.7 and 5.8.
 
-Rule 3, adds_up, looks for every such sum in six steps:
+Rule 3, adds_up, looks for every such sum in six steps. Step 3 is reduce_rows, step 5 is list_mixes
+and step 6 is keep_small_totals:
 1. Write one row of 0s and 1s per question, with one column per patient.
 2. Merge patients whose columns are identical, and remember how many people each column holds.
 3. Reduce the rows with exact fractions until each has a special column, where it has 1 and the
@@ -71,7 +72,7 @@ def adds_up(groups: list[frozenset], min_count: int) -> Finding | None:
     # Steps 1 and 2.
     table = np.array([[person in group for person in groups[0]] for group in groups], dtype=int)
     columns, people = np.unique(table, axis=1, return_counts=True)
-    rows, weights, special = reduce_rows(columns, people)
+    rows, weights, special = reduce_rows(columns, people)  # step 3
     if len(special) < len(rows):  # step 4, where row number len(special) disappeared
         return Finding("adds_up", 0, as_mix(weights[len(special)]))
 
@@ -83,30 +84,13 @@ def adds_up(groups: list[frozenset], min_count: int) -> Finding | None:
         return Finding("too_many_mixes", 0, [])
     rows = rows.astype(np.int64)
 
-    # Step 5. Each line of `uses` says how many times that mix uses each row.
-    uses = np.zeros((1, len(rows)), dtype=np.int16)
-    counted = np.zeros(1, dtype=np.int64)  # people counted in the special columns
-    for row, crowd in enumerate(people[special]):
-        longer, sizes = [], []
-        for times in range((min_count - 1) // crowd + 1):
-            fits = counted + times * crowd < min_count
-            more = uses[fits]
-            more[:, row] = times
-            longer.append(more)
-            sizes.append(counted[fits] + times * crowd)
-        uses, counted = np.concatenate(longer), np.concatenate(sizes)
-        if len(uses) > MOST_MIXES:  # only with a higher limit or more answers, so refuse to be safe
-            return Finding("too_many_mixes", 0, [])
-
-    # Step 6. Look at 10 columns at a time, because most mixes fail early.
-    totals = uses @ (rows @ people)
-    uses = uses[(totals > 0) & (totals < min_count * one)]
-    for start in range(0, len(people), 10):
-        mixes = uses @ rows[:, start:start + 10]
-        uses = uses[np.all((mixes >= 0) & (mixes % one == 0), axis=1)]
-    if len(uses) == 0:
+    mixes = list_mixes(people[special], min_count)  # step 5
+    if mixes is None:
+        return Finding("too_many_mixes", 0, [])
+    mixes = keep_small_totals(mixes, rows, people, one, min_count)  # step 6
+    if len(mixes) == 0:
         return None
-    return Finding("adds_up", int(uses[0] @ rows @ people) // one, as_mix(uses[0] @ weights))
+    return Finding("adds_up", int(mixes[0] @ rows @ people) // one, as_mix(mixes[0] @ weights))
 
 
 def reduce_rows(columns: np.ndarray, people: np.ndarray) -> tuple[np.ndarray, np.ndarray, list[int]]:
@@ -128,6 +112,41 @@ def reduce_rows(columns: np.ndarray, people: np.ndarray) -> tuple[np.ndarray, np
             if j != i and share != 0:
                 rows[j], weights[j] = rows[j] - share * rows[i], weights[j] - share * weights[i]
     return rows, weights, special
+
+
+def list_mixes(crowds: np.ndarray, min_count: int) -> np.ndarray | None:
+    """Step 5: list every mix that counts too few people in the special columns, or None if too many.
+
+    `crowds` holds the number of people in each row's special column.
+    Each line of the result is one mix, and says how many times it uses each row.
+    """
+    mixes = np.zeros((1, len(crowds)), dtype=np.int16)  # start with one mix that uses no row
+    counted = np.zeros(1, dtype=np.int64)  # people each mix counts in the special columns so far
+    for row, crowd in enumerate(crowds):
+        longer, sizes = [], []
+        for times in range((min_count - 1) // crowd + 1):
+            fits = counted + times * crowd < min_count
+            more = mixes[fits]
+            more[:, row] = times
+            longer.append(more)
+            sizes.append(counted[fits] + times * crowd)
+        mixes, counted = np.concatenate(longer), np.concatenate(sizes)
+        if len(mixes) > MOST_MIXES:  # only with a higher limit or more answers, so refuse to be safe
+            return None
+    return mixes
+
+
+def keep_small_totals(
+    mixes: np.ndarray, rows: np.ndarray, people: np.ndarray, one: int, min_count: int
+) -> np.ndarray:
+    """Step 6: keep the mixes with a small total that count everybody 0, 1, 2 or more times."""
+    totals = mixes @ (rows @ people)
+    mixes = mixes[(totals > 0) & (totals < min_count * one)]
+    # Look at 10 columns at a time, because most mixes fail early.
+    for start in range(0, len(people), 10):
+        times = mixes @ rows[:, start:start + 10]  # how many times each mix counts these people
+        mixes = mixes[np.all((times >= 0) & (times % one == 0), axis=1)]
+    return mixes
 
 
 def as_mix(weights) -> list[tuple[Fraction, int]]:
