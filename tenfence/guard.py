@@ -1,5 +1,7 @@
 """Decides whether an answer, alone or mixed with earlier ones, points to a small group.
 
+Statistics calls this query auditing.
+
 The example to remember, with made-up patients:
     women above 5.7 = 27,  men above 5.7 = 39,  everyone above 5.8 = 65
 Any two of these look safe, but 27 + 39 - 65 = 1, which is one person between 5.7 and 5.8.
@@ -15,7 +17,8 @@ Rule 3, adds_up, looks for every such sum in six steps:
 6. Refuse if one of them counts nobody a negative or a broken number of times, and totals 1 to 9.
 
 Covered: every sum that counts each person 0, 1, 2 or more times and totals under 10.
-Not covered: ranges, what a person already knows, and what a refusal itself gives away.
+Not covered: ranges, what a person already knows, and what refusals give away. A total of 10 or more
+can also cover fewer than 10 people, because it may count the same person many times.
 """
 
 from dataclasses import dataclass

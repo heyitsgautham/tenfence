@@ -250,6 +250,18 @@ def parse_has(block, where: str, has_start: bool, problems: list[str]) -> Has | 
     return Has(kind, names, **values)
 
 
+def check_room(values: dict, where: str, problems: list[str]) -> None:
+    """Say when two limits leave no value that could fit both."""
+    if values.get("min_age", 0) > values.get("max_age", 90):
+        problems.append(f"{where}.min_age is above max_age, so nobody can fit")
+    for low in ("above", "at_least"):
+        for high in ("below", "at_most"):
+            if low in values and high in values:
+                both_included = (low, high) == ("at_least", "at_most")
+                if values[low] > values[high] or values[low] == values[high] and not both_included:
+                    problems.append(f"{where}.{low} leaves no number for {high}")
+
+
 def read_block(block, where: str, checks: dict, problems: list[str]) -> dict:
     """Run each field through its own check, and return the ones that pass."""
     if type(block) is not dict:
@@ -264,6 +276,7 @@ def read_block(block, where: str, checks: dict, problems: list[str]) -> dict:
                 values[name] = check(block[name])
             except Wrong as error:
                 problems.append(f"{where}.{name} {error}")
+    check_room(values, where, problems)
     return values
 
 

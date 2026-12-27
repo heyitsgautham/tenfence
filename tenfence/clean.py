@@ -10,7 +10,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from tenfence.load import LAYOUT
-from tenfence.settings import CODE_SHAPES, Stop, rule_rows
+from tenfence.question import ETHNICITIES, RACES
+from tenfence.settings import CODE_SHAPES, Stop, rule_rows, shipped_codes
 from tenfence.store import make_table
 
 
@@ -36,7 +37,8 @@ def code_invalid(kind: str) -> Rule:
     if kind == "lab":
         fits += " OR CODE IN (FROM listed_labs)"  # such as QALY
     return Rule("code_invalid", "rejected", "CODE",
-                f"({fits}) IS NOT TRUE OR CODE IN (FROM id_numbers)",
+                f"({fits}) IS NOT TRUE OR CODE NOT IN (FROM shipped_codes) "
+                "AND replace(CODE, '-', '') IN (FROM id_numbers)",
                 "The code has the wrong shape, or it is the ID number of a patient.")
 
 
@@ -72,6 +74,12 @@ RULES = {
         Rule("death_date_unusable", "repaired", "DEATHDATE",
              "DEATHDATE IS NOT NULL AND death IS NULL",
              "The death date is impossible, in the future or before birth, so we blank it."),
+        Rule("sex_unknown", "repaired", "GENDER", "upper(GENDER) NOT IN ('F', 'M')",
+             "We only know F and M, so we blank anything else."),
+        Rule("race_unknown", "repaired", "RACE", f"lower(RACE) NOT IN {RACES}",
+             "It is not on our list and could be anything, even a name, so it becomes other."),
+        Rule("ethnicity_unknown", "repaired", "ETHNICITY", f"lower(ETHNICITY) NOT IN {ETHNICITIES}",
+             "It is not on our list and could be anything, even a name, so it becomes other."),
     ],
     "conditions": [
         REPEATED,
@@ -112,6 +120,9 @@ RULES = {
              "part is wrong."),
         Rule("type_fixed", "repaired", "TYPE", "kind <> lower(TYPE)",
              "units.csv lists this lab as a number, so the type is wrong and not the value."),
+        Rule("unit_assumed", "repaired", "UNITS", "finding = 'unit_assumed'",
+             "The unit is blank, and units.csv says what a blank means for this lab. "
+             "Only HbA1c has such a row, because the brief says it is measured in %."),
         Rule("unit_label_fixed", "repaired", "UNITS", "finding = 'unit_label_fixed'",
              "The number is outside our range for its unit and fits exactly one other unit of this lab."),
         Rule("unit_converted", "repaired", "VALUE", "finding = 'unit_converted'",
@@ -140,6 +151,11 @@ COUNTED_ONLY = [
      "We can't tell which is right, so we keep them all."),
     ("unit_respelled", "observations", "clean_observations WHERE finding = 'unit_respelled'",
      "The unit label is another spelling of the standard unit."),
+    *[(f"rare_{column}", "patients",
+       f"""(SELECT NULL AS code FROM clean_patients c JOIN hidden_patients ON raw = patient
+            JOIN truth.patients t USING (patient_id) WHERE c.{column} IS DISTINCT FROM t.{column})""",
+       "Too few patients share the value, so it became other, or blank if other is still too small.")
+      for column in ("race", "ethnicity")],
 ]
 
 
@@ -188,25 +204,28 @@ def read_units() -> dict[str, dict[str, Unit]]:
 
 def check_number(labs, code: str | None, label: str | None, text: str) -> tuple:
     """Return what we found in one numeric result, its number and its unit."""
-    # At most 7 digits before the point. No lab needs more, and a longer number may be somebody's ID.
-    if not re.fullmatch(r"[+-]?([0-9]{1,7}(\.[0-9]*)?|\.[0-9]+)", text):
+    # At most 7 digits before the point, after any leading zeros. No lab needs more, and a longer number may be somebody's ID.
+    if not re.fullmatch(r"[+-]?0*([0-9]{1,7}(\.[0-9]*)?|\.[0-9]+)", text):
         return "value_not_a_number", None, None
-    value = Decimal(text)
-    if code not in labs:
-        return "unit_not_checked", None, None
-    if label is None:
+    value = Decimal(repr(float(text)))  # as precise as the store, so 20.0000000000000001 is 20
+    units = labs.get(code, {})
+    unit = units.get((label or "").lower())  # units.csv may say what a blank label means
+    if unit is None and label is None:
         return "unit_missing", None, None
-    unit = labs[code].get(label.lower())
+    if not units:
+        return "unit_not_checked", None, None
     if unit is None:
         return "unit_unknown", None, None
     if unit.fits(value):
         finding = None
-        if unit.converts():
+        if label is None:
+            finding = "unit_assumed"
+        elif unit.converts():
             finding = "unit_converted"
         elif unit.unit != label:
             finding = "unit_respelled"
         return finding, unit.standard(value), unit.unit
-    others = [other for other in labs[code].values() if other is not unit and other.fits(value)]
+    others = [other for other in units.values() if other is not unit and other.fits(value)]
     if unit.fix_label and len(others) == 1:
         return "unit_label_fixed", others[0].standard(value), others[0].unit
     return "value_out_of_range", None, None
@@ -242,6 +261,11 @@ def clean(con, as_of: date) -> None:
                 || '([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\\.[0-9]+)?)?'
                 || '(Z|[+-][0-9]{2}:[0-9]{2})?)?')
             THEN TRY_CAST(left(text, 10) AS DATE) END""")
+    # Capital letters don't matter in a UUID. In any other ID they can mean another person.
+    con.execute("""
+        CREATE MACRO one_id(id) AS CASE
+            WHEN regexp_full_match(lower(id), '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+            THEN lower(id) ELSE id END""")
     con.execute("""
         CREATE TABLE row_log (file TEXT, position BIGINT, position_kind TEXT, action TEXT, rule TEXT,
                               "column" TEXT, kept_position BIGINT)""")
@@ -256,14 +280,12 @@ def clean(con, as_of: date) -> None:
 
 def find_id_numbers(con) -> None:
     """List the digits of patients' ID numbers, because one typed as a code looks like a code."""
-    make_table(con, "shipped_codes", {"code": "TEXT"},
-               [(row["code"],) for file in ("diagnoses.csv", "units.csv") for row in rule_rows(file)])
     con.execute("""
-        CREATE TABLE id_numbers AS SELECT DISTINCT number FROM (
-            SELECT regexp_replace(unnest([SSN, DRIVERS, PASSPORT]), '[^0-9]', '', 'g') AS number
-            FROM raw_patients)
-        -- A shorter number can equal a real code by chance.
-        WHERE length(number) >= 8 AND number NOT IN (FROM shipped_codes)""")
+        CREATE TABLE id_numbers AS SELECT DISTINCT
+            regexp_replace(unnest([Id, SSN, DRIVERS, PASSPORT]), '[^0-9]', '', 'g') AS number
+        FROM raw_patients""")
+    # A code that we ship stays, because it can equal somebody's number by chance.
+    make_table(con, "shipped_codes", {"code": "TEXT"}, [(code,) for code in shipped_codes()])
 
 
 def check_rows(con, file: str, rows: str) -> None:
@@ -292,15 +314,15 @@ def keep_rows(con, file: str, columns: str) -> None:
 
 
 def first_row(file: str) -> str:
-    """Return SQL for the first row with the same content. IDs ignore capital letters."""
-    ids = ("Id", "PATIENT", "ENCOUNTER")
-    same = ", ".join(f"lower({name})" if name in ids else name for name in LAYOUT[file])
+    """Return SQL for the first row with the same content."""
+    ids = ("Id", "PATIENT", "ENCOUNTER", "PAYER")
+    same = ", ".join(f"one_id({name})" if name in ids else name for name in LAYOUT[file])
     return f"min(row) OVER (PARTITION BY {same}) AS first_row"
 
 
 # The columns that every record needs from its patient.
 JOIN_PATIENT = """LEFT JOIN (SELECT patient AS known_patient, birth, death FROM clean_patients)
-                  ON known_patient = lower(PATIENT)"""
+                  ON known_patient = one_id(PATIENT)"""
 
 # A usable end date, or NULL.
 STOP_DAY = """CASE WHEN to_day(STOP) <= as_of() AND (to_day(STOP) < to_day(START)) IS NOT TRUE
@@ -309,16 +331,19 @@ STOP_DAY = """CASE WHEN to_day(STOP) <= as_of() AND (to_day(STOP) < to_day(START
 
 def clean_patients(con) -> None:
     check_rows(con, "patients", f"""
-        SELECT *, {first_row("patients")}, min(row) OVER (PARTITION BY lower(Id)) AS first_row_of_id,
+        SELECT *, {first_row("patients")}, min(row) OVER (PARTITION BY one_id(Id)) AS first_row_of_id,
                CASE WHEN to_day(BIRTHDATE) <= as_of() THEN to_day(BIRTHDATE) END AS birth,
                CASE WHEN to_day(DEATHDATE) <= as_of() AND (to_day(DEATHDATE) < birth) IS NOT TRUE
                     THEN to_day(DEATHDATE) END AS death
         FROM raw_patients""")
-    keep_rows(con, "patients", """
-        lower(Id) AS patient, concat(PREFIX, FIRST, LAST, SUFFIX, MAIDEN) <> '' AS has_name,
+    keep_rows(con, "patients", f"""
+        one_id(Id) AS patient, concat(PREFIX, FIRST, LAST, SUFFIX, MAIDEN) <> '' AS has_name,
         ADDRESS IS NOT NULL AS has_address, SSN IS NOT NULL AS has_ssn,
         DRIVERS IS NOT NULL AS has_drivers, PASSPORT IS NOT NULL AS has_passport,
-        GENDER AS sex, RACE AS race, ETHNICITY AS ethnicity, MARITAL AS marital, birth, death""")
+        CASE WHEN upper(GENDER) IN ('F', 'M') THEN upper(GENDER) END AS sex,
+        CASE WHEN lower(RACE) NOT IN {RACES} THEN 'other' ELSE lower(RACE) END AS race,
+        CASE WHEN lower(ETHNICITY) NOT IN {ETHNICITIES} THEN 'other' ELSE lower(ETHNICITY) END AS ethnicity,
+        birth, death""")
 
 
 def clean_conditions(con) -> None:
@@ -326,7 +351,7 @@ def clean_conditions(con) -> None:
         SELECT *, {first_row("conditions")}, to_day(START) AS day, {STOP_DAY}
         FROM raw_conditions {JOIN_PATIENT}""")
     keep_rows(con, "conditions", """
-        known_patient AS patient, lower(ENCOUNTER) AS encounter, CODE AS code, birth, day, stop_day""")
+        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, birth, day, stop_day""")
 
 
 def clean_medications(con) -> None:
@@ -340,10 +365,8 @@ def clean_medications(con) -> None:
         JOIN drug_names ON drug_code IS NOT DISTINCT FROM CODE
                        AND described IS NOT DISTINCT FROM DESCRIPTION""")
     keep_rows(con, "medications", """
-        known_patient AS patient, lower(ENCOUNTER) AS encounter, lower(PAYER) AS payer, CODE AS code,
-        generics, birth, death, day, stop_day,
-        CASE WHEN regexp_full_match(REASONCODE, '[0-9]{6,18}') AND REASONCODE NOT IN (FROM id_numbers)
-             THEN REASONCODE END AS reason_code""")
+        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, generics, birth, death,
+        day, stop_day""")
 
 
 def clean_observations(con, labs: dict[str, dict[str, Unit]]) -> None:
@@ -368,6 +391,6 @@ def clean_observations(con, labs: dict[str, dict[str, Unit]]) -> None:
                          AND written = CASE WHEN kind = 'numeric' THEN VALUE END
         LEFT JOIN texts ON text_code = CODE AND lower(category) = lower(VALUE)""")
     keep_rows(con, "observations", """
-        known_patient AS patient, lower(ENCOUNTER) AS encounter, CODE AS code, birth, death, day,
+        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, birth, death, day,
         DATE AS written_date, hash(VALUE) AS written_value, finding, number, unit,
         CASE WHEN kind = 'text' THEN category END AS text_value""")

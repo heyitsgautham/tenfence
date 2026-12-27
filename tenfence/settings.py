@@ -56,3 +56,9 @@ def rule_rows(name: str) -> list[dict[str, str]]:
     """Read one shipped rule file, such as units.csv, as a list of rows."""
     with open(RULES / name, encoding="utf-8", newline="") as file:
         return list(csv.DictReader(file))
+
+
+def shipped_codes() -> set[str]:
+    """Return every diagnosis, lab and drug code in our own rule files."""
+    codes = {row["code"] for name in ("diagnoses.csv", "units.csv", "texts.csv") for row in rule_rows(name)}
+    return codes | {row["word"] for row in rule_rows("drugs.csv") if row["word"].isdigit()}

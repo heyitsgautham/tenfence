@@ -6,7 +6,7 @@ from datetime import date
 
 import duckdb
 import pytest
-from test_clean import CONDITION, DRUG, RESULT, TEXT, cleaned
+from test_clean import CONDITION, DRUG, RESULT, cleaned
 from test_load import PATIENT
 
 from tenfence.hide import PREFIXES, hide, made_up_id, read_key, shift_days
@@ -104,43 +104,38 @@ def test_small_groups_become_other_or_blank(tmp_path):
         return [PATIENT | {"Id": f"p{first + number}"} | fields for number in range(count)]
 
     _, path = hidden(tmp_path, min_count=3, patients=[
-        *people(0, 3, RACE="White", MARITAL="M", GENDER="f"),
-        *people(10, 2, RACE="Native", MARITAL="S", GENDER="x"),
-        *people(20, 1, RACE="Ann Smith", MARITAL="M", GENDER="M")])
+        *people(0, 3, RACE="White", GENDER="f"),
+        *people(10, 2, RACE="Native", GENDER="x"),
+        *people(20, 1, RACE="Ann Smith", GENDER="M")])
     assert select(path, "SELECT race, count(*) FROM patients GROUP BY ALL ORDER BY ALL") == [
         ("other", 3), ("white", 3)]
-    assert select(path, "SELECT marital, count(*) FROM patients GROUP BY ALL ORDER BY ALL") == [
-        ("m", 4), (None, 2)]
     assert select(path, "SELECT sex, count(*) FROM patients GROUP BY ALL ORDER BY ALL") == [
         ("F", 3), ("M", 1), (None, 2)]
 
 
 def test_a_name_typed_as_race_never_stays(tmp_path):
-    people = [PATIENT | {"Id": f"p{number}", "RACE": "Ann Smith", "ETHNICITY": "Ann Smith",
-                         "MARITAL": "Ann Smith"} for number in range(12)]
+    people = [PATIENT | {"Id": f"p{number}", "RACE": "Ann Smith", "ETHNICITY": "Ann Smith"} for number in range(12)]
     _, path = hidden(tmp_path, min_count=10, patients=people)
-    assert select(path, "SELECT DISTINCT race, ethnicity, marital FROM patients") == [("other",) * 3]
+    assert select(path, "SELECT DISTINCT race, ethnicity FROM patients") == [("other",) * 2]
 
 
 def test_every_column_reaches_the_store(tmp_path):
     con, path = hidden(tmp_path, shift=False,
         patients=[PATIENT | {"ADDRESS": "a", "DRIVERS": "d", "PASSPORT": "t", "GENDER": "F", "RACE": "white",
-                             "ETHNICITY": "hispanic", "MARITAL": "M", "DEATHDATE": "2020-01-01"}],
+                             "ETHNICITY": "hispanic", "DEATHDATE": "2020-01-01"}],
         conditions=[CONDITION | {"STOP": "2015-03-12"}],
-        medications=[DRUG | {"ENCOUNTER": "E1", "STOP": "2015-04-10",
-                             "REASONCODE": "44054006"}],
+        medications=[DRUG | {"ENCOUNTER": "e1", "STOP": "2015-04-10"}],
         observations=[RESULT | {"ENCOUNTER": "e2"}])
-    patient, name, address, ssn, drivers, passport, first, second, payer = (
+    patient, name, address, ssn, drivers, passport, first, second = (
         made_up_id(KEY, kind, raw, shift=False) for kind, raw in [
             *((kind, "p1") for kind in ("patient", "name", "address", "ssn", "drivers", "passport")),
-            ("encounter", "e1"), ("encounter", "e2"), ("payer", "y1")])
+            ("encounter", "e1"), ("encounter", "e2")])
     assert select(path, "FROM patients") == [
-        (patient, name, address, ssn, drivers, passport, "F", "white", "hispanic", "m", date(2020, 1, 1))]
+        (patient, name, address, ssn, drivers, passport, "F", "white", "hispanic", date(2020, 1, 1))]
     assert select(path, "FROM conditions") == [
         (patient, first, "44054006", date(2015, 3, 10), date(2015, 3, 12), 34)]
     assert select(path, "FROM medications") == [
-        (patient, first, payer, "860975", ["metformin"], date(2015, 3, 10), date(2015, 4, 10), 34,
-         "44054006")]
+        (patient, first, "860975", ["metformin"], date(2015, 3, 10), date(2015, 4, 10), 34)]
     assert select(path, "FROM observations") == [
         (patient, second, "4548-4", date(2015, 6, 1), 35, 6.5, "%", None)]
     assert scan(con, path, []) == []
@@ -170,7 +165,8 @@ def test_the_row_log_holds_no_made_up_id(edge_store):
 
 # Leak scan.
 
-ADDRESS = PATIENT | {"ADDRESS": "1 Oak Street", "MAIDEN": "Jones", "LAT": "42.123456"}
+ADDRESS = PATIENT | {"ADDRESS": "1 Oak Street", "MAIDEN": "Jones", "LAT": "42.123456",
+                     "PASSPORT": "X7654321X"}
 
 
 def test_a_clean_store_passes(tmp_path):
@@ -185,7 +181,8 @@ def test_a_clean_store_passes(tmp_path):
     ("conditions", "encounter_id", "e1"),
     ("conditions", "code", "999112222"),
     ("medications", "generics", ["metformin", "Ann"]),
-    ("medications", "reason_code", "999112222"),
+    ("medications", "code", "7654321"),
+    ("observations", "code", "765432-1"),
     ("observations", "unit", "42.123456"),
     ("observations", "code", "Smith, Ann"),
     ("observations", "text_value", "Smith by trade"),

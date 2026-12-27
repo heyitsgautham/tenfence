@@ -12,6 +12,7 @@ from tenfence.store import make_table
 REPORT_FILE = "report.md"
 LOG_FILE = "row_log.csv"
 
+
 @dataclass(frozen=True)
 class Balance:
     """Where the rows of one file went, so read = kept + removed + rejected."""
@@ -94,7 +95,8 @@ def write(
         "The limits behind `value_out_of_range` are in `rules/units.csv`, each with its source or a note "
         "that it is our own.", "",
         *rules, "",
-        "## Counted and left as they are", "", *counted, "",
+        "## Also counted", "",
+        "We change none of these except the rare values.", "", *counted, "",
         "## Checks", "",
         "The leak scan passed, and so did the date shift check if dates were shifted.",
         "A run that fails a check never publishes this folder.", "",

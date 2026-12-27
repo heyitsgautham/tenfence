@@ -34,8 +34,9 @@ def run(args) -> int:
     print(report.table(balances))
     unlisted = (args.out / report.LOG_FILE).read_text("utf-8").count("drug_not_listed")
     if unlisted:
-        print(f"\nNote      {unlisted:,} prescriptions have a drug that isn't in rules/drugs.csv. Find them in "
-              f"\n          {args.out / report.LOG_FILE} and ask for them by code.")
+        have = "prescription has" if unlisted == 1 else "prescriptions have"
+        print(f"\nNote      {unlisted:,} {have} a drug that isn't in rules/drugs.csv. Look for\n          "
+              f"drug_not_listed in {args.out / report.LOG_FILE}, and ask for it by code.")
     # build() raises Stop when the scan or the date check fails, so both passed here.
     print("\nLeak scan          passed")
     if args.shift:

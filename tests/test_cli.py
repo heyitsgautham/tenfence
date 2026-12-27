@@ -197,11 +197,11 @@ def test_a_failed_swap_puts_the_old_store_back(tmp_path, monkeypatch):
     assert (out / "report.md").read_text() == "old"
 
 
-def test_a_new_run_deletes_what_a_killed_run_left(edge_folder, tmp_path, settings):
-    (tmp_path / ".out-tenfence-abc" / "new").mkdir(parents=True)
-    (tmp_path / ".out-notes").mkdir()  # not ours
+def test_a_new_run_deletes_only_what_a_killed_run_left(edge_folder, tmp_path, settings):
+    (tmp_path / ".out-tenfence" / "new").mkdir(parents=True)
+    (tmp_path / ".out-tenfence-notes").mkdir()  # not ours
     build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
-    assert sorted(file.name for file in tmp_path.iterdir()) == [".out-notes", "key", "out"]
+    assert sorted(file.name for file in tmp_path.iterdir()) == [".out-tenfence-notes", "key", "out"]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Windows has no such permissions or signals")
@@ -233,7 +233,7 @@ def test_run_says_when_a_drug_is_not_listed(tmp_path, monkeypatch, capsys):
               observations=[RESULT | {"CODE": "76543-2"}])
     monkeypatch.chdir(tmp_path)
     assert cli.main(["run", "--data", str(data)]) == 3
-    assert "1 prescriptions have a drug that isn't in rules/drugs.csv" in capsys.readouterr().out
+    assert "1 prescription has a drug that isn't in rules/drugs.csv" in capsys.readouterr().out
     # The report counts codes it doesn't know and never prints them.
     report = (tmp_path / "out" / "report.md").read_text("utf-8")
     assert "| `drug_not_listed` | medications | 1 | 1 |" in report
@@ -249,3 +249,22 @@ def test_the_report_counts_what_the_log_lists(edge_store):
         assert f"| observations | `{rule}` |" in report
         counts = [int(line.split(" | ")[3]) for line in report.splitlines() if f"| `{rule}` |" in line]
         assert sum(counts) == log.count(rule)
+
+
+def test_the_report_counts_every_blanked_or_merged_cell(tmp_path, settings):
+    def people(first, count, **fields):
+        return [PATIENT | {"Id": f"p{first + number}"} | fields for number in range(count)]
+
+    data = tmp_path / "data"
+    data.mkdir()
+    write_raw(data, patients=[*people(100, 10, RACE="white", ETHNICITY="hispanic"),
+                              *people(200, 9, RACE="native", ETHNICITY="nonhispanic", GENDER="x"),
+                              *people(300, 2, RACE="Ann Smith")])
+    build(data, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
+    report = (tmp_path / "out" / "report.md").read_text("utf-8")
+    assert "| patients | `sex_unknown` | repaired | 9 |" in report
+    assert "| patients | `race_unknown` | repaired | 2 |" in report
+    assert "| `rare_race` | patients | 9 |" in report
+    assert "| `rare_ethnicity` | patients | 9 |" in report
+    log = (tmp_path / "out" / "row_log.csv").read_text("utf-8")
+    assert (log.count("sex_unknown"), log.count("race_unknown"), log.count("rare_")) == (9, 2, 0)

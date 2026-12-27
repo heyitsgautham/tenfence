@@ -3,7 +3,6 @@
 import hashlib
 import hmac
 import shutil
-import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -36,12 +35,13 @@ def build(
     if out.exists() and (not out.is_dir() or {file.name for file in out.iterdir()} - OUR_FILES):
         raise Stop(f"{out} holds other files, so nothing was written. Choose another --out folder.")
     out.parent.mkdir(parents=True, exist_ok=True)
-    prefix = f".{out.name}-tenfence-"
-    for leftover in out.parent.glob(f"{prefix}*"):  # from a run that was killed
-        shutil.rmtree(leftover)
-    with tempfile.TemporaryDirectory(prefix=prefix, dir=out.parent) as temporary:
-        new = Path(temporary) / "new"
-        new.mkdir(mode=0o700)  # only the owner may look inside
+    temporary = out.parent / f".{out.name}-tenfence"  # one name, so we never delete another folder
+    if temporary.exists():  # from a run that was killed
+        shutil.rmtree(temporary)
+    temporary.mkdir(mode=0o700)  # only the owner may look inside
+    try:
+        new = temporary / "new"
+        new.mkdir(mode=0o700)
         with duckdb.connect() as con:  # in memory, so raw rows never reach the disk
             counts = load(con, data)
             key = read_key(key_path)
@@ -54,6 +54,8 @@ def build(
             if shift:
                 check_shift(con, new, settings)
         swap(new, out)
+    finally:
+        shutil.rmtree(temporary)
     return balances
 
 

@@ -12,14 +12,13 @@ STORE_FILE = "clean.duckdb"
 TABLES = {
     "patients": """
         patient_id TEXT, name_id TEXT, address_id TEXT, ssn_id TEXT, drivers_id TEXT,
-        passport_id TEXT, sex TEXT, race TEXT, ethnicity TEXT, marital TEXT, death_date DATE""",
+        passport_id TEXT, sex TEXT, race TEXT, ethnicity TEXT, death_date DATE""",
     "conditions": """
         patient_id TEXT, encounter_id TEXT, code TEXT, start_date DATE, stop_date DATE,
         age_at_start INTEGER""",
     "medications": """
-        patient_id TEXT, encounter_id TEXT, payer_id TEXT, code TEXT, generics TEXT[],
-        start_date DATE, stop_date DATE, age_at_start INTEGER,
-        reason_code TEXT""",
+        patient_id TEXT, encounter_id TEXT, code TEXT, generics TEXT[],
+        start_date DATE, stop_date DATE, age_at_start INTEGER""",
     "observations": """
         patient_id TEXT, encounter_id TEXT, code TEXT, date DATE, age INTEGER, value DOUBLE,
         unit TEXT, text_value TEXT""",

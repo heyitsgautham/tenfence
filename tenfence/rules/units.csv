@@ -2,21 +2,21 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 10230-1,left ventricular ejection fraction,%,%,1,0,1,0,100,no,A percentage of a whole
 10834-0,globulin,g/dL,g/dL,1,0,1,0.5,9,yes,"Our own limit, with no published record behind it"
 10834-0,globulin,g/L,g/dL,0.1,0,2,10,90,yes,"Our own limit, with no published record behind it"
-14959-1,urine albumin to creatinine ratio,mg/g,mg/g,1,0,1,,,no,
-1742-6,ALT,U/L,U/L,1,0,1,,,no,
-1742-6,ALT,[iU]/L,U/L,1,0,1,,,no,
+14959-1,urine albumin to creatinine ratio,mg/g,mg/g,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+1742-6,ALT,U/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+1742-6,ALT,[iU]/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
 1751-7,albumin,g/dL,g/dL,1,0,1,0.1,15,no,"Our own limit, with no published record behind it"
 17861-6,calcium,mg/dL,mg/dL,1,0,1,1,50,no,"Our own limit, with no published record behind it"
 18262-6,LDL cholesterol,mg/dL,mg/dL,1,0,1,0,5000,no,"Our own limit, with no published record behind it"
 18262-6,LDL cholesterol,mmol/L,mg/dL,38.67,0,1,0,129.3,no,"Our own limit, with no published record behind it"
-19123-9,magnesium,mg/dL,mg/dL,1,0,1,,,no,
-1920-8,AST,U/L,U/L,1,0,1,,,no,
-1920-8,AST,[iU]/L,U/L,1,0,1,,,no,
-1975-2,total bilirubin,mg/dL,mg/dL,1,0,1,,,no,
+19123-9,magnesium,mg/dL,mg/dL,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+1920-8,AST,U/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+1920-8,AST,[iU]/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+1975-2,total bilirubin,mg/dL,mg/dL,1,0,1,0,200,no,"Our own limit, with no published record behind it"
 19926-5,FEV1/FVC ratio,%,%,1,0,1,0,100,no,A percentage of a whole
 2028-9,carbon dioxide,mmol/L,mmol/L,1,0,1,0,100,no,"Our own limit, with no published record behind it"
 2028-9,carbon dioxide,mEq/L,mmol/L,1,0,1,0,100,no,"Our own limit, with no published record behind it"
-20505-4,bilirubin in urine,mg/dL,mg/dL,1,0,1,,,no,
+20505-4,bilirubin in urine,mg/dL,mg/dL,1,0,1,0,1000,no,"Our own limit, with no published record behind it"
 20565-8,carbon dioxide in blood,mmol/L,mmol/L,1,0,1,0,100,no,"Our own limit, with no published record behind it"
 20565-8,carbon dioxide in blood,mEq/L,mmol/L,1,0,1,0,100,no,"Our own limit, with no published record behind it"
 20570-8,hematocrit,%,%,1,0,1,0,100,no,A percentage of a whole
@@ -28,20 +28,20 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 2085-9,HDL cholesterol,mmol/L,mg/dL,38.67,0,1,0,12.93,no,"Our own limit, with no published record behind it"
 2093-3,total cholesterol,mg/dL,mg/dL,1,0,1,0,5000,no,"Our own limit, with no published record behind it"
 2093-3,total cholesterol,mmol/L,mg/dL,38.67,0,1,0,129.3,no,"Our own limit, with no published record behind it"
-21000-5,red cell distribution width by volume,fL,fL,1,0,1,,,no,
+21000-5,red cell distribution width by volume,fL,fL,1,0,1,0,300,no,"Our own limit, with no published record behind it"
 2160-0,creatinine,mg/dL,mg/dL,1,0,1,0.01,100,no,"73.8 mg/dL survived, PMC8531789"
 2160-0,creatinine,umol/L,mg/dL,0.01130966,0,2,0.8841,8842,no,"73.8 mg/dL survived, PMC8531789"
-2276-4,ferritin,ug/L,ug/L,1,0,1,,,no,
+2276-4,ferritin,ug/L,ug/L,1,0,1,0,999999,no,"Our own limit, with no published record behind it"
 2339-0,glucose in blood,mg/dL,mg/dL,1,0,1,1,3000,no,"2656 mg/dL survived, Guinness World Records"
 2339-0,glucose in blood,mmol/L,mg/dL,18.016,0,1,0.0555,166.6,no,"2656 mg/dL survived, Guinness World Records"
 2345-7,glucose,mg/dL,mg/dL,1,0,1,1,3000,no,"2656 mg/dL survived, Guinness World Records"
 2345-7,glucose,mmol/L,mg/dL,18.016,0,1,0.0555,166.6,no,"2656 mg/dL survived, Guinness World Records"
-2498-4,iron,ug/dL,ug/dL,1,0,1,,,no,
-2500-7,iron binding capacity,ug/dL,ug/dL,1,0,1,,,no,
-2502-3,iron saturation,%,%,1,0,1,,,no,
+2498-4,iron,ug/dL,ug/dL,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+2500-7,iron binding capacity,ug/dL,ug/dL,1,0,1,0,5000,no,"Our own limit, with no published record behind it"
+2502-3,iron saturation,%,%,1,0,1,0,200,no,"Our own limit, with no published record behind it"
 2571-8,triglycerides,mg/dL,mg/dL,1,0,1,1,30000,no,"22228 mg/dL measured, journalmc.org article 3596"
 2571-8,triglycerides,mmol/L,mg/dL,88.57,0,1,0.01129,338.8,no,"22228 mg/dL measured, journalmc.org article 3596"
-26453-1,red blood cell count,10*6/uL,10*6/uL,1,0,1,,,no,
+26453-1,red blood cell count,10*6/uL,10*6/uL,1,0,1,0,30,no,"Our own limit, with no published record behind it"
 26464-8,white blood cell count,10*3/uL,10*3/uL,1,0,1,0,3000,no,"Our own limit, with no published record behind it"
 26464-8,white blood cell count,K/uL,10*3/uL,1,0,1,0,3000,no,"Our own limit, with no published record behind it"
 26515-7,platelet count,10*3/uL,10*3/uL,1,0,1,0,20000,no,"Our own limit, with no published record behind it"
@@ -49,7 +49,7 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 2708-6,oxygen saturation in arterial blood,%,%,1,0,1,0,100,no,A percentage of a whole
 2823-3,potassium,mmol/L,mmol/L,1,0,1,0.5,20,no,"17.7 mmol/L survived, cited in doi 10.3390/diagnostics13071339"
 2823-3,potassium,mEq/L,mmol/L,1,0,1,0.5,20,no,"17.7 mmol/L survived, cited in doi 10.3390/diagnostics13071339"
-2857-1,prostate specific antigen,ng/mL,ng/mL,1,0,1,,,no,
+2857-1,prostate specific antigen,ng/mL,ng/mL,1,0,1,0,999999,no,"Our own limit, with no published record behind it"
 2885-2,total protein,g/dL,g/dL,1,0,1,2,15,yes,"Our own limit, with no published record behind it"
 2885-2,total protein,g/L,g/dL,0.1,0,2,20,150,yes,"Our own limit, with no published record behind it"
 29463-7,body weight,kg,kg,1,0,1,0.2,700,no,"Heaviest person 635 kg and lightest newborn 0.212 kg, Guinness World Records"
@@ -60,48 +60,49 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 2947-0,sodium in blood,mEq/L,mmol/L,1,0,1,70,260,no,"98 survived, PMC12399037. 255 measured, doi 10.1111/j.1365-2796.2004.01411.x"
 2951-2,sodium,mmol/L,mmol/L,1,0,1,70,260,no,"98 survived, PMC12399037. 255 measured, doi 10.1111/j.1365-2796.2004.01411.x"
 2951-2,sodium,mEq/L,mmol/L,1,0,1,70,260,no,"98 survived, PMC12399037. 255 measured, doi 10.1111/j.1365-2796.2004.01411.x"
-3016-3,TSH,m[IU]/L,m[IU]/L,1,0,1,,,no,
-3024-7,free T4,ng/dL,ng/dL,1,0,1,,,no,
-30385-9,red cell distribution width,%,%,1,0,1,,,no,
-30428-7,mean red cell volume,fL,fL,1,0,1,,,no,
+3016-3,TSH,m[IU]/L,m[IU]/L,1,0,1,0,10000,no,"Our own limit, with no published record behind it"
+3024-7,free T4,ng/dL,ng/dL,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+30385-9,red cell distribution width,%,%,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+30428-7,mean red cell volume,fL,fL,1,0,1,0,300,no,"Our own limit, with no published record behind it"
 3094-0,urea nitrogen,mg/dL,mg/dL,1,0,1,0,700,no,"Our own limit, with no published record behind it"
-32207-3,platelet distribution width,fL,fL,1,0,1,,,no,
-32623-1,mean platelet volume,fL,fL,1,0,1,,,no,
-33037-3,anion gap,mmol/L,mmol/L,1,0,1,,,no,
-33728-7,largest tumor dimension,cm,cm,1,0,1,,,no,
-33756-8,polyp size,mm,mm,1,0,1,,,no,
-33762-6,NT-proBNP,pg/mL,pg/mL,1,0,1,,,no,
-33914-3,kidney filtration rate,mL/min/{1.73_m2},mL/min/{1.73_m2},1,0,1,,,no,
-33914-3,kidney filtration rate,mL/min,mL/min/{1.73_m2},1,0,1,,,no,
-38265-5,bone density T-score,{T-score},{T-score},1,0,1,,,no,
+32207-3,platelet distribution width,fL,fL,1,0,1,0,2000,no,"Our own limit, with no published record behind it"
+32623-1,mean platelet volume,fL,fL,1,0,1,0,300,no,"Our own limit, with no published record behind it"
+33037-3,anion gap,mmol/L,mmol/L,1,0,1,-100,200,no,"Our own limit, with no published record behind it"
+33728-7,largest tumor dimension,cm,cm,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+33756-8,polyp size,mm,mm,1,0,1,0,1000,no,"Our own limit, with no published record behind it"
+33762-6,NT-proBNP,pg/mL,pg/mL,1,0,1,0,999999,no,"Our own limit, with no published record behind it"
+33914-3,kidney filtration rate,mL/min/{1.73_m2},mL/min/{1.73_m2},1,0,1,0,300,no,"Our own limit, with no published record behind it"
+33914-3,kidney filtration rate,mL/min,mL/min/{1.73_m2},1,0,1,0,300,no,"Our own limit, with no published record behind it"
+38265-5,bone density T-score,{T-score},{T-score},1,0,1,-20,20,no,"Our own limit, with no published record behind it"
 38483-4,creatinine in blood,mg/dL,mg/dL,1,0,1,0.01,100,no,"73.8 mg/dL survived, PMC8531789"
 38483-4,creatinine in blood,umol/L,mg/dL,0.01130966,0,2,0.8841,8842,no,"73.8 mg/dL survived, PMC8531789"
 39156-5,body mass index,kg/m2,kg/m2,1,0,1,3,300,no,"Our own limit, with no published record behind it"
-42719-5,total bilirubin in blood,mg/dL,mg/dL,1,0,1,,,no,
+42719-5,total bilirubin in blood,mg/dL,mg/dL,1,0,1,0,200,no,"Our own limit, with no published record behind it"
 4544-3,hematocrit by automated count,%,%,1,0,1,0,100,no,A percentage of a whole
 4548-4,HbA1c,%,%,1,0,1,2,20,no,"Our own limit, with no published record behind it"
 4548-4,HbA1c,mmol/mol,%,0.09148,2.152,1,10,195,no,"Our own limit, with no published record behind it"
-46240-8,hospital and outpatient visits,{count},{count},1,0,1,,,no,
+4548-4,HbA1c,,%,1,0,1,2,20,no,"Our own limit, with no published record behind it"
+46240-8,hospital and outpatient visits,{count},{count},1,0,1,0,1000,no,"Our own limit, with no published record behind it"
 49765-1,calcium in blood,mg/dL,mg/dL,1,0,1,1,50,no,"Our own limit, with no published record behind it"
-57905-2,hemoglobin in stool,ng/mL,ng/mL,1,0,1,,,no,
-5792-7,glucose in urine,mg/dL,mg/dL,1,0,1,,,no,
-5797-6,ketones in urine,mg/dL,mg/dL,1,0,1,,,no,
-5803-2,urine pH,pH,pH,1,0,1,,,no,
-5804-0,protein in urine,mg/dL,mg/dL,1,0,1,,,no,
-5811-5,urine specific gravity,{nominal},{nominal},1,0,1,,,no,
+57905-2,hemoglobin in stool,ng/mL,ng/mL,1,0,1,0,999999,no,"Our own limit, with no published record behind it"
+5792-7,glucose in urine,mg/dL,mg/dL,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+5797-6,ketones in urine,mg/dL,mg/dL,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+5803-2,urine pH,pH,pH,1,0,1,0,14,no,"Our own limit, with no published record behind it"
+5804-0,protein in urine,mg/dL,mg/dL,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+5811-5,urine specific gravity,{nominal},{nominal},1,0,1,0.5,2,no,"Our own limit, with no published record behind it"
 59576-9,body mass index percentile,%,%,1,0,1,0,100,no,A percentage of a whole
-6075-6,cladosporium mold IgE,kU/L,kU/L,1,0,1,,,no,
-6082-2,codfish IgE,kU/L,kU/L,1,0,1,,,no,
-6085-5,ragweed IgE,kU/L,kU/L,1,0,1,,,no,
-6095-4,house dust mite IgE,kU/L,kU/L,1,0,1,,,no,
-6106-9,egg white IgE,kU/L,kU/L,1,0,1,,,no,
-6158-0,latex IgE,kU/L,kU/L,1,0,1,,,no,
-6189-5,white oak IgE,kU/L,kU/L,1,0,1,,,no,
-6206-7,peanut IgE,kU/L,kU/L,1,0,1,,,no,
-6246-3,shrimp IgE,kU/L,kU/L,1,0,1,,,no,
-6248-9,soybean IgE,kU/L,kU/L,1,0,1,,,no,
-6273-7,walnut IgE,kU/L,kU/L,1,0,1,,,no,
-6276-0,wheat IgE,kU/L,kU/L,1,0,1,,,no,
+6075-6,cladosporium mold IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6082-2,codfish IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6085-5,ragweed IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6095-4,house dust mite IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6106-9,egg white IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6158-0,latex IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6189-5,white oak IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6206-7,peanut IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6246-3,shrimp IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6248-9,soybean IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6273-7,walnut IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6276-0,wheat IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
 6298-4,potassium in blood,mmol/L,mmol/L,1,0,1,0.5,20,no,"17.7 mmol/L survived, cited in doi 10.3390/diagnostics13071339"
 6298-4,potassium in blood,mEq/L,mmol/L,1,0,1,0.5,20,no,"17.7 mmol/L survived, cited in doi 10.3390/diagnostics13071339"
 6299-2,urea nitrogen in blood,mg/dL,mg/dL,1,0,1,0,700,no,"Our own limit, with no published record behind it"
@@ -111,42 +112,42 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 66534-9,eczema area on legs,%,%,1,0,1,0,100,no,A percentage of a whole
 6690-2,white blood cell count by automated count,10*3/uL,10*3/uL,1,0,1,0,3000,no,"Our own limit, with no published record behind it"
 6690-2,white blood cell count by automated count,K/uL,10*3/uL,1,0,1,0,3000,no,"Our own limit, with no published record behind it"
-6768-6,alkaline phosphatase,U/L,U/L,1,0,1,,,no,
-6768-6,alkaline phosphatase,[iU]/L,U/L,1,0,1,,,no,
-6833-8,cat dander IgE,kU/L,kU/L,1,0,1,,,no,
-6844-5,honey bee IgE,kU/L,kU/L,1,0,1,,,no,
+6768-6,alkaline phosphatase,U/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6768-6,alkaline phosphatase,[iU]/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6833-8,cat dander IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+6844-5,honey bee IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
 718-7,hemoglobin,g/dL,g/dL,1,0,1,0.2,30,no,"0.4 g/dL survived, PMC8046282"
-71970-8,PROMIS-10 mental health score,units,units,1,0,1,,,no,
-71972-4,PROMIS-10 physical health score,units,units,1,0,1,,,no,
+71970-8,PROMIS-10 mental health score,units,units,1,0,1,0,100,no,"Our own limit, with no published record behind it"
+71972-4,PROMIS-10 physical health score,units,units,1,0,1,0,100,no,"Our own limit, with no published record behind it"
 72106-8,MMSE total score,{score},{score},1,0,1,0,30,no,The scale runs from 0 to 30
 72514-3,pain score,{score},{score},1,0,1,0,10,no,The scale runs from 0 to 10
-7258-7,cow milk IgE,kU/L,kU/L,1,0,1,,,no,
-74006-8,weight lost during dialysis,kg,kg,1,0,1,,,no,
-75443-2,mental health outpatient note,{nominal},{nominal},1,0,1,,,no,
+7258-7,cow milk IgE,kU/L,kU/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
+74006-8,weight lost during dialysis,kg,kg,1,0,1,-50,100,no,"Our own limit, with no published record behind it"
+75443-2,mental health outpatient note,{nominal},{nominal},1,0,1,0,100,no,"Our own limit, with no published record behind it"
 77606-2,weight for length percentile,%,%,1,0,1,0,100,no,A percentage of a whole
 777-3,platelet count by automated count,10*3/uL,10*3/uL,1,0,1,0,20000,no,"Our own limit, with no published record behind it"
 777-3,platelet count by automated count,K/uL,10*3/uL,1,0,1,0,20000,no,"Our own limit, with no published record behind it"
-785-6,mean red cell hemoglobin,pg,pg,1,0,1,,,no,
-786-4,mean red cell hemoglobin concentration,g/dL,g/dL,1,0,1,,,no,
-787-2,mean red cell volume by automated count,fL,fL,1,0,1,,,no,
-788-0,red cell distribution width by automated count,%,%,1,0,1,,,no,
-789-8,red blood cell count by automated count,10*6/uL,10*6/uL,1,0,1,,,no,
+785-6,mean red cell hemoglobin,pg,pg,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+786-4,mean red cell hemoglobin concentration,g/dL,g/dL,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+787-2,mean red cell volume by automated count,fL,fL,1,0,1,0,300,no,"Our own limit, with no published record behind it"
+788-0,red cell distribution width by automated count,%,%,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+789-8,red blood cell count by automated count,10*6/uL,10*6/uL,1,0,1,0,30,no,"Our own limit, with no published record behind it"
 8302-2,body height,cm,cm,1,0,1,20,280,no,"Tallest person 272 cm, Guinness World Records"
 8302-2,body height,[in_i],cm,2.54,0,1,7.874,110.3,no,"Tallest person 272 cm, Guinness World Records"
 8302-2,body height,in,cm,2.54,0,1,7.874,110.3,no,"Tallest person 272 cm, Guinness World Records"
 8310-5,body temperature,Cel,Cel,1,0,1,4,50,no,"4.2 Cel survived, PubMed 32482520. 46.5 Cel survived, the 1980 heatstroke case of Willie Jones"
 8310-5,body temperature,[degF],Cel,0.55555556,-17.77777778,1,39.19,122,no,"4.2 Cel survived, PubMed 32482520. 46.5 Cel survived, the 1980 heatstroke case of Willie Jones"
 8310-5,body temperature,degF,Cel,0.55555556,-17.77777778,1,39.19,122,no,"4.2 Cel survived, PubMed 32482520. 46.5 Cel survived, the 1980 heatstroke case of Willie Jones"
-84215-3,mental health telehealth note,{nominal},{nominal},1,0,1,,,no,
+84215-3,mental health telehealth note,{nominal},{nominal},1,0,1,0,100,no,"Our own limit, with no published record behind it"
 8462-4,diastolic blood pressure,mm[Hg],mm[Hg],1,0,1,0,400,no,"480/350 during a leg press, PMC3760992"
 8480-6,systolic blood pressure,mm[Hg],mm[Hg],1,0,1,20,500,no,"480/350 during a leg press, PMC3760992"
-85343-2,lymph nodes with macrometastases,{#},{#},1,0,1,,,no,
-85344-0,lymph nodes with micrometastases,{#},{#},1,0,1,,,no,
-85352-3,lymph nodes with isolated tumor cells,{#},{#},1,0,1,,,no,
+85343-2,lymph nodes with macrometastases,{#},{#},1,0,1,0,1000,no,"Our own limit, with no published record behind it"
+85344-0,lymph nodes with micrometastases,{#},{#},1,0,1,0,1000,no,"Our own limit, with no published record behind it"
+85352-3,lymph nodes with isolated tumor cells,{#},{#},1,0,1,0,1000,no,"Our own limit, with no published record behind it"
 8867-4,heart rate,/min,/min,1,0,1,0,600,no,"Our own limit, with no published record behind it"
-89579-7,troponin I,pg/mL,pg/mL,1,0,1,,,no,
+89579-7,troponin I,pg/mL,pg/mL,1,0,1,0,999999,no,"Our own limit, with no published record behind it"
 9279-1,respiratory rate,/min,/min,1,0,1,0,200,no,"Our own limit, with no published record behind it"
-9843-4,head circumference,cm,cm,1,0,1,,,no,
-DALY,disability-adjusted life years,a,a,1,0,1,,,no,
-QALY,quality-adjusted life years,a,a,1,0,1,,,no,
-QOLS,quality of life score,{score},{score},1,0,1,,,no,
+9843-4,head circumference,cm,cm,1,0,1,10,200,no,"Our own limit, with no published record behind it"
+DALY,disability-adjusted life years,a,a,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+QALY,quality-adjusted life years,a,a,1,0,1,0,200,no,"Our own limit, with no published record behind it"
+QOLS,quality of life score,{score},{score},1,0,1,0,1,no,"Our own limit, with no published record behind it"

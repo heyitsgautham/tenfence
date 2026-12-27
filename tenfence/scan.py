@@ -8,9 +8,9 @@ So a name, a birth date or any other raw text fails without a search for it.
 import re
 from pathlib import Path
 
-from tenfence.hide import MARITAL, PREFIXES
+from tenfence.hide import PREFIXES
 from tenfence.question import ETHNICITIES, RACES
-from tenfence.settings import CODE_SHAPES, rule_rows
+from tenfence.settings import CODE_SHAPES, rule_rows, shipped_codes
 
 UNITS = {row["unit"] for row in rule_rows("units.csv")}
 OTHER_LABS = "|".join({row["code"] for row in rule_rows("units.csv") if row["code"].isalpha()})
@@ -23,7 +23,7 @@ ALLOWED = {
         **{f"{kind}_id": MADE_UP[kind]
            for kind in ("patient", "name", "address", "ssn", "drivers", "passport")},
         "sex": {"F", "M"}, "race": {*RACES, "other"}, "ethnicity": {*ETHNICITIES, "other"},
-        "marital": {*MARITAL, "other"}, "death_date": None,
+        "death_date": None,
     },
     "conditions": {
         "patient_id": MADE_UP["patient"], "encounter_id": MADE_UP["encounter"],
@@ -31,10 +31,9 @@ ALLOWED = {
     },
     "medications": {
         "patient_id": MADE_UP["patient"], "encounter_id": MADE_UP["encounter"],
-        "payer_id": MADE_UP["payer"], "code": CODE_SHAPES["drug"],
+        "code": CODE_SHAPES["drug"],
         "generics": {name for row in rule_rows("drugs.csv") for name in row["generic"].split("|")},
         "start_date": None, "stop_date": None, "age_at_start": None,
-        "reason_code": CODE_SHAPES["diagnosis"],
     },
     "observations": {
         "patient_id": MADE_UP["patient"], "encounter_id": MADE_UP["encounter"],
@@ -51,6 +50,8 @@ def scan(con, store_path: Path, text_files: list[Path]) -> list[str]:
     It reads cells and not the file's bytes, because DuckDB compresses text.
     """
     identifiers = raw_identifiers(con)
+    # A code that we ship can equal somebody's number by chance, so only the other codes can leak.
+    shipped, numbers = shipped_codes(), id_numbers(con)
     con.execute("ATTACH '{}' AS store (READ_ONLY)".format(str(store_path).replace("'", "''")))
     columns = con.execute("SELECT table_name, column_name, data_type FROM duckdb_columns() "
                           "WHERE database_name = 'store'").fetchall()
@@ -61,8 +62,10 @@ def scan(con, store_path: Path, text_files: list[Path]) -> list[str]:
         elif kind.startswith("VARCHAR"):
             cell = f"unnest({column})" if kind == "VARCHAR[]" else column
             cells = con.execute(f"SELECT DISTINCT {cell} FROM store.{table}").fetchall()
-            if not all(cell is None or fits(cell, ALLOWED[table][column]) and cell not in identifiers
-                       for (cell,) in cells):
+            if not all(cell is None or fits(cell, ALLOWED[table][column]) for (cell,) in cells):
+                places.append(f"{table}.{column}")
+            elif column == "code" and any(cell.replace("-", "") in numbers
+                                          for (cell,) in cells if cell not in shipped):
                 places.append(f"{table}.{column}")
     con.execute("DETACH store")
     return places + [path.name for path in text_files if holds_any(path, identifiers)]
@@ -74,8 +77,14 @@ def fits(cell: str, allowed: str | set | None) -> bool:
     return allowed is not None and re.fullmatch(allowed, cell) is not None
 
 
+def id_numbers(con) -> set[str]:
+    """Return the digits of every patient's ID, SSN, licence and passport, whatever their length."""
+    rows = con.execute("SELECT unnest([Id, SSN, DRIVERS, PASSPORT]) FROM raw_patients").fetchall()
+    return {re.sub("[^0-9]", "", text) for (text,) in rows if text}
+
+
 def raw_identifiers(con) -> set[str]:
-    """Collect identifiers from all raw rows, including the ones we rejected, in lower case."""
+    """Collect identifiers for the text files, from all raw rows and in lower case."""
     found = con.execute("""
         WITH numbers AS (SELECT unnest([SSN, DRIVERS, PASSPORT]) AS number FROM raw_patients)
         SELECT lower(text) FROM (
@@ -87,9 +96,8 @@ def raw_identifiers(con) -> set[str]:
             UNION SELECT unnest([PATIENT, ENCOUNTER]) FROM raw_conditions
             UNION SELECT unnest([PATIENT, ENCOUNTER, PAYER]) FROM raw_medications
             UNION SELECT unnest([PATIENT, ENCOUNTER]) FROM raw_observations)
-        -- A short plain number can equal a lab code or a row position by chance.
-        WHERE text IS NOT NULL AND NOT regexp_full_match(text, '[0-9]{1,7}')
-          AND text NOT IN (FROM shipped_codes)""").fetchall()
+        -- A short plain number can equal a row position by chance.
+        WHERE text IS NOT NULL AND NOT regexp_full_match(text, '[0-9]{1,7}')""").fetchall()
     return {text for (text,) in found}
 
 

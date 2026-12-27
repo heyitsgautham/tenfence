@@ -136,6 +136,26 @@ def test_a_bad_question_says_what_is_allowed_and_never_repeats_the_input(raw, pr
     assert "zebra" not in found
 
 
+@pytest.mark.parametrize("raw", [
+    {"start": {"drug": "metformin", "min_age": 41, "max_age": 40}},
+    {"has": [{"diagnosis": "44054006", "min_age": 41, "max_age": 40}]},
+    {"has": [{"lab": "4548-4", "above": 6, "below": 5}]},
+    {"has": [{"lab": "4548-4", "above": 6, "below": 6}]},
+    {"has": [{"lab": "4548-4", "at_least": 6, "below": 6}]},
+    {"has": [{"lab": "4548-4", "above": 6, "at_most": 6}]},
+    {"has": [{"lab": "4548-4", "at_least": 6.1, "at_most": 6}]},
+])
+def test_limits_that_nothing_can_fit_are_not_a_question(raw):
+    with pytest.raises(BadQuestion) as wrong:
+        parse(raw, dates_shifted=True)
+    assert len(wrong.value.problems) == 1
+
+
+def test_limits_that_meet_are_a_question():
+    parse({"start": {"drug": "metformin", "min_age": 40, "max_age": 40},
+           "has": [{"lab": "4548-4", "at_least": 6, "at_most": 6}]}, dates_shifted=True)
+
+
 def test_every_problem_is_listed_once():
     raw = {"start": {"drug": "zebra", "min_age": -1}, "has": [{**LAB, "above": "x"}, {}]}
     assert len(problems(raw)) == 4

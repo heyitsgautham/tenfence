@@ -5,13 +5,11 @@ import os
 import secrets
 from pathlib import Path
 
-from tenfence.question import ETHNICITIES, RACES
 from tenfence.settings import Settings, Stop
 from tenfence.store import create_tables, make_table
 
 PREFIXES = {"patient": "P", "name": "N", "address": "A", "ssn": "S", "drivers": "D",
-            "passport": "T", "encounter": "E", "payer": "Y"}
-MARITAL = ("d", "m", "s", "w")  # divorced, married, single, widowed
+            "passport": "T", "encounter": "E"}
 
 
 def read_key(path: Path) -> bytes:
@@ -62,13 +60,13 @@ def hide(
     make_ids(con, key, shift)
     create_tables(con, "truth")
     fill_truth(con)
-    for column, known in (("race", RACES), ("ethnicity", ETHNICITIES), ("marital", MARITAL)):
-        merge_rare(con, column, known, settings.min_count)
+    for column in ("race", "ethnicity"):
+        merge_rare(con, column, settings.min_count)
     write_store(con, dataset_id, shift, settings, store_path)
 
 
 def make_ids(con, key: bytes, shift: bool) -> None:
-    """Make hidden_patients, hidden_encounters and hidden_payers, which map raw IDs to made-up ones."""
+    """Make hidden_patients and hidden_encounters, which map raw IDs to made-up ones."""
     patients = [raw for (raw,) in con.execute("SELECT patient FROM clean_patients").fetchall()]
     # Every ID of a patient hashes the patient's raw ID, so nobody can test a guessed SSN.
     kinds = ("patient", "name", "address", "ssn", "drivers", "passport")
@@ -79,10 +77,9 @@ def make_ids(con, key: bytes, shift: bool) -> None:
     encounters = con.execute("""
         SELECT encounter FROM clean_conditions UNION SELECT encounter FROM clean_medications
         UNION SELECT encounter FROM clean_observations""").fetchall()
-    payers = con.execute("SELECT DISTINCT payer FROM clean_medications").fetchall()
-    for kind, found in (("encounter", encounters), ("payer", payers)):
-        make_table(con, f"hidden_{kind}s", {"raw": "TEXT", f"{kind}_id": "TEXT"},
-                   [(raw, made_up_id(key, kind, raw, shift)) for (raw,) in found if raw is not None])
+    make_table(con, "hidden_encounters", {"raw": "TEXT", "encounter_id": "TEXT"},
+               [(raw, made_up_id(key, "encounter", raw, shift)) for (raw,) in encounters
+                if raw is not None])
 
 
 def fill_truth(con) -> None:
@@ -92,8 +89,7 @@ def fill_truth(con) -> None:
         SELECT patient_id, CASE WHEN has_name THEN name_id END,
                CASE WHEN has_address THEN address_id END, CASE WHEN has_ssn THEN ssn_id END,
                CASE WHEN has_drivers THEN drivers_id END, CASE WHEN has_passport THEN passport_id END,
-               CASE WHEN upper(sex) IN ('F', 'M') THEN upper(sex) END,
-               lower(race), lower(ethnicity), lower(marital), death
+               sex, race, ethnicity, death
         FROM clean_patients JOIN hidden_patients h ON h.raw = patient;
 
         INSERT INTO truth.conditions
@@ -102,11 +98,9 @@ def fill_truth(con) -> None:
         LEFT JOIN hidden_encounters e ON e.raw = encounter;
 
         INSERT INTO truth.medications
-        SELECT patient_id, encounter_id, payer_id, code, generics, day, stop_day, age_on(birth, day),
-               reason_code
+        SELECT patient_id, encounter_id, code, generics, day, stop_day, age_on(birth, day)
         FROM clean_medications JOIN hidden_patients h ON h.raw = patient
-        LEFT JOIN hidden_encounters e ON e.raw = encounter
-        LEFT JOIN hidden_payers y ON y.raw = payer;
+        LEFT JOIN hidden_encounters e ON e.raw = encounter;
 
         INSERT INTO truth.observations
         SELECT patient_id, encounter_id, code, day, age_on(birth, day), number, unit, text_value
@@ -114,10 +108,8 @@ def fill_truth(con) -> None:
         LEFT JOIN hidden_encounters e ON e.raw = encounter""")
 
 
-def merge_rare(con, column: str, known: tuple[str, ...], min_count: int) -> None:
-    """Turn unknown and rare values into "other", and blank "other" if it stays small."""
-    # Without the list of known values, a name typed for many patients would stay.
-    con.execute(f"UPDATE truth.patients SET {column} = 'other' WHERE {column} NOT IN {known}")
+def merge_rare(con, column: str, min_count: int) -> None:
+    """Turn rare values into "other", and blank "other" if it stays small."""
     rare = f"SELECT {column} FROM truth.patients GROUP BY {column} HAVING count(*) < {min_count}"
     con.execute(f"UPDATE truth.patients SET {column} = 'other' WHERE {column} IN ({rare})")
     con.execute(f"UPDATE truth.patients SET {column} = NULL "

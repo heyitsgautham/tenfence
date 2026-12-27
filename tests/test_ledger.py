@@ -10,7 +10,7 @@ import pytest
 from tenfence import cli, ledger
 from tenfence.ledger import CLOSED, ask, explain
 from tenfence.question import LABS, BadQuestion
-from tenfence.settings import Settings, Stop
+from tenfence.settings import Stop
 
 
 def about(code):

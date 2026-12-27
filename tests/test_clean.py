@@ -33,9 +33,12 @@ def cleaned(folder, **rows):
 CASES = {
     "patients": (PATIENT | {"Id": "p2"}, {
         "patient_id_missing": {"Id": " "},
-        "patient_id_reused": {"Id": "P1", "LAST": "Other"},
+        "patient_id_reused": {"Id": "p1", "LAST": "Other"},
         "birth_date_unusable": {"BIRTHDATE": "2027-01-01"},
         "death_date_unusable": {"DEATHDATE": "2026-12-28"},
+        "sex_unknown": {"GENDER": "unknown"},
+        "race_unknown": {"RACE": "Ann Smith"},
+        "ethnicity_unknown": {"ETHNICITY": "Ann Smith"},
     }),
     "conditions": (CONDITION, {
         "unknown_patient": {"PATIENT": "p9"},
@@ -66,7 +69,8 @@ CASES = {
         "type_unknown": {"TYPE": "picture"},
         "value_missing": {"VALUE": "NULL"},
         "value_not_a_number": {"VALUE": "<5"},
-        "unit_missing": {"UNITS": ""},
+        "unit_missing": {"UNITS": "", "CODE": "2345-7"},
+        "unit_assumed": {"UNITS": ""},
         "unit_unknown": {"UNITS": "mg/dL"},
         "value_out_of_range": {"VALUE": "48"},
         "unit_label_fixed": {"CODE": "2885-2", "VALUE": "70", "UNITS": "g/dL"},
@@ -95,6 +99,7 @@ def test_each_rule_touches_its_row_and_no_other(file, rule, change, tmp_path):
 @pytest.mark.parametrize("file, good, change", [
     ("patients", PATIENT, {"BIRTHDATE": str(AS_OF), "DEATHDATE": str(AS_OF)}),
     ("patients", PATIENT, {"DEATHDATE": "1980-05-01"}),
+    ("patients", PATIENT, {"GENDER": "f", "RACE": "White", "ETHNICITY": "Hispanic"}),
     ("conditions", CONDITION, {"START": str(AS_OF), "STOP": str(AS_OF)}),
     ("conditions", CONDITION, {"START": "1980-05-01"}),
     ("medications", DRUG, {"START": str(AS_OF), "STOP": str(AS_OF)}),
@@ -114,10 +119,26 @@ def test_every_rule_has_a_case():
 def test_a_repeated_row_names_the_row_we_kept(tmp_path):
     other = RESULT | {"VALUE": "6.6"}
     first = RESULT | {"ENCOUNTER": "e1"}
-    con, counts = cleaned(tmp_path, observations=[
-        first, other, first | {"VALUE": " 6.5 ", "PATIENT": "P1", "ENCOUNTER": "E1"}, first])
+    con, counts = cleaned(tmp_path, observations=[first, other, first | {"VALUE": " 6.5 "}, first])
     log = con.execute("SELECT position, action, rule, kept_position FROM row_log ORDER BY 1").fetchall()
     assert log == [(3, "removed", "repeated_row", 1), (4, "removed", "repeated_row", 1)]
+
+
+def test_only_the_capitals_of_a_uuid_do_not_matter(tmp_path):
+    uuid = "0a1b2c3d-0000-4000-8000-00000000000f"
+    people = [PATIENT | {"Id": name} for name in ("local-21", "LOCAL-21", uuid, uuid.upper())]
+    condition = CONDITION | {"PATIENT": uuid, "ENCOUNTER": uuid}
+    drug = DRUG | {"PATIENT": "LOCAL-21", "PAYER": uuid}
+    con, _ = cleaned(tmp_path, patients=people,
+                     conditions=[condition, condition | {"PATIENT": uuid.upper(), "ENCOUNTER": uuid.upper()},
+                                 condition | {"PATIENT": "local-21"}, condition | {"PATIENT": "Local-21"}],
+                     medications=[drug, drug | {"PAYER": uuid.upper()}, drug | {"PAYER": "y1"},
+                                  drug | {"PAYER": "Y1"}])
+    assert con.execute("SELECT patient FROM clean_patients ORDER BY ALL").fetchall() == [
+        (uuid,), ("LOCAL-21",), ("local-21",)]
+    assert con.execute("SELECT file, position, rule FROM row_log ORDER BY ALL").fetchall() == [
+        ("conditions", 2, "repeated_row"), ("conditions", 4, "unknown_patient"),
+        ("medications", 2, "repeated_row"), ("patients", 4, "repeated_row")]
 
 
 def test_only_the_first_rule_that_ends_a_row_is_logged(tmp_path):
@@ -155,6 +176,7 @@ def test_dates_stay_as_written(written, day, tmp_path):
     ("4548-4", "MMOL/MOL", "48", ("unit_converted", 6.5, "%")),
     ("4548-4", "mmol/mol", "39", ("unit_converted", 5.7, "%")),
     ("4548-4", "%", "20", (None, 20, "%")),
+    ("4548-4", "%", "20.0000000000000001", (None, 20, "%")),
     ("4548-4", "%", "20.01", ("value_out_of_range", None, None)),
     ("2885-2", "g/dL", "72.5", ("unit_label_fixed", 7.25, "g/dL")),
     ("2885-2", "g/dL", "17", ("value_out_of_range", None, None)),
@@ -167,13 +189,18 @@ def test_dates_stay_as_written(written, day, tmp_path):
     ("2571-8", "mmol/L", "2", ("unit_converted", 177.1, "mg/dL")),
     ("38483-4", "mg/dL", "89.2", (None, 89.2, "mg/dL")),
     ("4548-4", "%", "+6.", (None, 6, "%")),
+    ("4548-4", "%", "00000006.5", (None, 6.5, "%")),
     ("10834-0", "g/L", "2.5", ("unit_label_fixed", 2.5, "g/dL")),
     ("1742-6", "[iU]/L", "30", ("unit_respelled", 30, "U/L")),
     ("33914-3", "mL/min", "90", ("unit_respelled", 90, "mL/min/{1.73_m2}")),
     ("2160-0", "umol/L", "88.42", ("unit_converted", 1, "mg/dL")),
+    ("4548-4", None, "6.5", ("unit_assumed", 6.5, "%")),
+    ("4548-4", None, "48", ("value_out_of_range", None, None)),
+    ("2345-7", None, "90", ("unit_missing", None, None)),
     ("99999-9", "x", "5", ("unit_not_checked", None, None)),
-    ("32207-3", "fL", "99000001", ("value_not_a_number", None, None)),  # a lab with no range
-    ("32207-3", "fL", "9999999.5", (None, 9999999.5, "fL")),
+    ("99999-9", None, "5", ("unit_missing", None, None)),
+    ("32207-3", "fL", "1234567", ("value_out_of_range", None, None)),
+    ("32207-3", "fL", "99000001", ("value_not_a_number", None, None)),
     ("4548-4", "%", "1,200", ("value_not_a_number", None, None)),
     ("4548-4", "%", "nan", ("value_not_a_number", None, None)),
     ("4548-4", "%", "6e0", ("value_not_a_number", None, None)),
@@ -190,7 +217,8 @@ def test_rounding_goes_half_up_on_decimals():
 
 def test_ranges_agree_in_every_unit_and_name_a_source():
     for row in rule_rows("units.csv"):
-        assert bool(row["low"]) == bool(row["high"]) == bool(row["range_source"])
+        # A lab with no range would let a 7-digit ID through as its value.
+        assert row["low"] and float(row["high"]) < 1_000_000 and row["range_source"]
     for code, labels in read_units().items():
         # A range that is tighter in one unit would reject a patient only because of the unit.
         # Protein and globulin differ on purpose, so that a value never fits both labels.
@@ -223,16 +251,25 @@ def test_only_listed_texts_stay_however_many_share_them(tmp_path):
     assert kept.fetchall() == [("Never smoker", 1), (None, 13)]  # listed, but for another lab
 
 
-@pytest.mark.parametrize("number", ["999112222", "99000001"])  # an SSN and the digits of a licence
+@pytest.mark.parametrize("number", ["999112222", "99000001", "7654321", "1234567", "654321"])
 def test_an_id_number_never_gets_through_as_a_code_or_a_value(number, tmp_path):
-    con, _ = cleaned(tmp_path, patients=[PATIENT | {"DRIVERS": "S99000001"}],
-                     conditions=[CONDITION | {"CODE": number}],
-                     medications=[DRUG | {"CODE": number}, DRUG | {"REASONCODE": number, "DISPENSES": number}],
-                     observations=[RESULT | {"CODE": number}, RESULT | {"VALUE": number, "CODE": "99999-9"},
-                                   RESULT | {"VALUE": number, "CODE": "32207-3", "UNITS": "fL"}])
+    person = PATIENT | {"Id": "1234567", "SSN": "999-11-2222", "DRIVERS": "S99000001", "PASSPORT": "X7654321X"}
+    con, _ = cleaned(tmp_path, patients=[person, person | {"Id": "p-654321"}],
+                     conditions=[CONDITION | {"PATIENT": "1234567", "CODE": number}],
+                     medications=[DRUG | {"PATIENT": "1234567", "CODE": number}],
+                     observations=[RESULT | {"PATIENT": "1234567"} | change for change in (
+                         {"CODE": number}, {"CODE": f"{number[:-1]}-{number[-1]}"},
+                         {"VALUE": number, "CODE": "99999-9"},
+                         {"VALUE": number, "CODE": "32207-3", "UNITS": "fL"})])
     for file in ("conditions", "medications", "observations"):
         kept = con.execute(f"SELECT * EXCLUDE (patient) FROM clean_{file}").fetchall()
-        assert number not in str(kept)
+        assert number not in str(kept).replace("-", "")
+
+
+def test_a_shipped_code_stays_even_when_somebody_has_that_id(tmp_path):
+    con, _ = cleaned(tmp_path, patients=[PATIENT, PATIENT | {"Id": "860975"}, PATIENT | {"Id": "44054006"}],
+                     conditions=[CONDITION], medications=[DRUG])
+    assert con.execute("SELECT rule FROM row_log").fetchall() == []
 
 
 def test_a_value_nobody_can_ask_about_is_withheld(tmp_path):
@@ -251,8 +288,9 @@ def test_counted_only_items_count_the_right_rows(tmp_path):
                      observations=[RESULT, RESULT | after, RESULT | after | {"VALUE": "6.6"},
                                    urine | {"VALUE": "Cloudy urine (finding)"},
                                    urine | {"VALUE": "Foul smelling urine (finding)"}])
-    assert [con.execute(f"SELECT count(*) FROM {rows}").fetchone()[0] for _, _, rows, _ in COUNTED_ONLY] == [
-        1, 2, 1, 1, 0]
+    counts = {f"{item} {file}": con.execute(f"SELECT count(*) FROM {rows}").fetchone()[0]
+              for item, file, rows, _ in COUNTED_ONLY if not item.startswith("rare_")}
+    assert list(counts.values()) == [1, 2, 1, 1, 0]
 
 
 @pytest.mark.parametrize("change", [

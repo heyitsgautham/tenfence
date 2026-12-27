@@ -110,10 +110,11 @@ def hero_files() -> Files:
 BAD_DATES = ["", "2015-02-30", "10/03/2015", "2015-3-1", "2015-W10-2", "1850-01-01",
              "1901-01-01", "2999-01-01", "2015-03-10T25:99:00Z", "2015-03-10 at noon", "soon"]
 GOOD_HBA1C = [("5.6", "%"), ("5.7", "%"), ("5.70", "%"), ("5.71", "%"), ("5.8", " % "),
-              ("6.5", "%"), ("+6.5", "%"), ("6.", "%"), ("39", "mmol/mol"),
+              ("6.5", "%"), ("+6.5", "%"), ("6.", "%"), ("6.5", ""), ("6.5", "null"),
+              ("00000006.5", "%"), ("5.7000000000000001", "%"), ("39", "mmol/mol"),
               ("40", "mmol/mol"), (" 48 ", "MMOL/MOL")]
-BAD_HBA1C = [("48", "%"), ("6.5", "mmol/mol"), ("1.9", "%"), ("120", "mg/dL"), ("6.5", ""),
-             ("6.5", "null"), ("", "%"), ("NULL", "%"), ("high", "%"), ("<9", "%"),
+BAD_HBA1C = [("48", "%"), ("6.5", "mmol/mol"), ("1.9", "%"), ("120", "mg/dL"), ("48", ""),
+             ("", "%"), ("NULL", "%"), ("high", "%"), ("<9", "%"),
              ("1,200", "%"), ("nan", "%")]
 
 
@@ -140,6 +141,9 @@ def random_people(folder: Path, seed: int, patients: int) -> None:
         sex = mostly(rng.choice("FM"), ["", "unknown"])
         race = mostly(rng.choice(["white", "black", "asian"]), ["", "other"])
         patient = add_patient(files, number, stamp(birth), sex, race)
+        if number % 10 == 0:  # local-1 and LOCAL-1 are two people, patients 20 and 30
+            patient = f"{'local' if number % 20 == 0 else 'LOCAL'}-{number // 20}"
+            files["patients"][-1]["Id"] = patient
 
         def spelled() -> str:
             """Return this patient's ID in one of its spellings, or an ID that nobody has."""
@@ -161,7 +165,7 @@ def random_people(folder: Path, seed: int, patients: int) -> None:
             add_result(files, spelled(), HBA1C, stamp(day), value, unit, kind)
         # A third of the protein results carry the wrong label, as many do in the real files.
         value, unit = rng.choice([("7.1", "g/dL"), ("71", "g/L"), ("71", "g/dL")])
-        add_result(files, spelled(), PROTEIN, stamp(start), value, unit)
+        add_result(files, spelled(), PROTEIN, stamp(start), value, mostly(unit, [""]))
         name = f"Firstname{number} Lastname{number}"
         smoking = mostly("Never smoker", [name, 'Says "no", then\n"yes"'])
         add_result(files, spelled(), SMOKING, stamp(start), smoking, "", "text")
