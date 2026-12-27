@@ -24,12 +24,13 @@ OUR_FILES = {STORE_FILE, report.REPORT_FILE, report.LOG_FILE, ".DS_Store"}
 
 
 def build(
-    data: Path, out: Path, key_path: Path, as_of: date, shift: bool, settings: Settings
+    data: Path, out: Path, key_path: Path, as_of: date | None, shift: bool, settings: Settings
 ) -> dict[str, Balance]:
     """Build the store in a temporary folder beside out, and swap it in if every check passes.
 
     The steps are load, clean, balance, hide, write the report, scan, and the date shift check.
     A failed check raises Stop and leaves the old out folder as it was.
+    Dates after as_of count as the future, and None means today.
     """
     out = out.resolve()
     if out.exists() and (not out.is_dir() or {file.name for file in out.iterdir()} - OUR_FILES):
@@ -45,9 +46,12 @@ def build(
         with duckdb.connect() as con:  # in memory, so raw rows never reach the disk
             counts = load(con, data)
             key = read_key(key_path)
-            clean(con, as_of)
+            clean(con, as_of or date.today())
+            # A plain run never starts a new ledger just because a day went by.
+            cutoff = last_day_kept(con) if as_of else ""
             balances = report.balance(con, counts)
-            hide(con, key, dataset_id(data, counts, key, settings.min_count), shift, settings, new / STORE_FILE)
+            this_id = dataset_id(data, counts, key, f"{settings.min_count}{cutoff}")
+            hide(con, key, this_id, shift, settings, new / STORE_FILE)
             places = scan(con, new / STORE_FILE, report.write(con, counts, balances, new))
             if places:
                 raise Stop(f"The leak scan found raw identifiers in {', '.join(places)}.")
@@ -59,9 +63,22 @@ def build(
     return balances
 
 
-def dataset_id(data: Path, files, key: bytes, min_count: int) -> str:
-    """Return a keyed hash of the raw files and the limit, so a change in either starts a new ledger."""
-    total = hmac.new(key, str(min_count).encode(), "sha256")
+def last_day_kept(con) -> str:
+    """Return the last day in the raw files up to --as-of, or nothing when no day is later.
+
+    So two --as-of dates that drop the same rows share a ledger, and other dates don't.
+    """
+    days = " UNION ALL ".join(f"SELECT to_day({column}) AS day FROM raw_{file}" for file, column in (
+        ("patients", "BIRTHDATE"), ("patients", "DEATHDATE"), ("conditions", "START"),
+        ("conditions", "STOP"), ("medications", "START"), ("medications", "STOP"), ("observations", "DATE")))
+    last, some_dropped = con.execute(
+        f"SELECT max(day) FILTER (day <= as_of()), max(day) > as_of() FROM ({days})").fetchone()
+    return f" up to {last}" if some_dropped else ""
+
+
+def dataset_id(data: Path, files, key: bytes, limits: str) -> str:
+    """Return a keyed hash of the raw files and the limits, so a change in either starts a new ledger."""
+    total = hmac.new(key, limits.encode(), "sha256")
     for file in files:
         with open(data / f"{file}.csv", "rb") as content:
             total.update(hashlib.file_digest(content, "sha256").digest())

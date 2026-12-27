@@ -239,7 +239,7 @@ def read_drugs() -> dict[str, list[str]]:
 
 
 def generic_names(drugs: dict[str, list[str]], code: str | None, description: str | None) -> list[str]:
-    """Return a drug's generic names, from its name or else from its code."""
+    """Return every generic name that a drug's name or its code gives."""
     # The longest word comes first, so "ethinyl estradiol" is never read as "estradiol".
     names = sorted((word for word in drugs if not word.isdigit()), key=len, reverse=True)
     words = "|".join(re.escape(name) for name in names)
@@ -249,7 +249,8 @@ def generic_names(drugs: dict[str, list[str]], code: str | None, description: st
     # The research question depends on metformin, so also find it in "MetforminHCl" or "Metformin500".
     if "metformin" in text:
         found.add("metformin")
-    return sorted(found or drugs.get(code, []))
+    # When the two disagree, one leaves a drug out, so the patient got everything that either one says.
+    return sorted(found.union(drugs.get(code, [])))
 
 
 def clean(con, as_of: date) -> None:

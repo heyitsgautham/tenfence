@@ -2,6 +2,7 @@
 
 import csv
 import os
+import time
 from datetime import date
 
 import duckdb
@@ -10,7 +11,7 @@ from test_clean import CONDITION, DRUG, RESULT, cleaned
 from test_load import PATIENT
 
 from tenfence.hide import PREFIXES, hide, made_up_id, read_key, shift_days
-from tenfence.scan import ALLOWED, scan
+from tenfence.scan import ALLOWED, holds_any, scan
 from tenfence.settings import Settings, Stop
 from tenfence.store import STORE_FILE, TABLES, open_store
 
@@ -208,6 +209,17 @@ def test_the_scan_finds_every_kind_of_identifier_in_a_text_file(leak, tmp_path):
     bad = tmp_path / "bad.csv"
     bad.write_text(f"file,position\npatients,{leak}\n")
     assert scan(con, path, [bad]) == ["bad.csv"]
+
+
+def test_the_scan_is_quick_on_a_long_log(tmp_path):
+    # A run that rejects most rows writes a long log, and many IDs start like a row number.
+    log = tmp_path / "row_log.csv"
+    log.write_text("".join(f"observations,{row},row,rejected,date_in_future,DATE,\n" for row in range(300_000)))
+    names = {f"{number}a-4000-8000-0000{number}" for number in range(100_000, 130_000)}
+    start = time.perf_counter()
+    assert not holds_any(log, names)
+    assert time.perf_counter() - start < 15
+    assert holds_any(log, names | {"s,299999,r"})
 
 
 def test_an_ordinary_word_as_a_surname_does_not_stop_a_good_run(tmp_path):

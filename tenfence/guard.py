@@ -77,7 +77,11 @@ def adds_up(groups: list[frozenset], min_count: int) -> Finding | None:
 
     # Whole numbers are faster than fractions, so from here on 1 is written as `one`.
     one = lcm(*(value.denominator for value in rows.flat))
-    rows = (rows * one).astype(np.int64)
+    rows = rows * one
+    largest = max(abs(value) for value in rows.flat) * people.sum() * min_count
+    if largest >= 2**63:  # too large for 64 bits, which needs far more than 15 answers
+        return Finding("too_many_mixes", 0, [])
+    rows = rows.astype(np.int64)
 
     # Step 5. Each line of `uses` says how many times that mix uses each row.
     uses = np.zeros((1, len(rows)), dtype=np.int16)

@@ -100,13 +100,14 @@ def test_broken_characters_in_an_extra_column(tmp_path):
     assert (count.rows, count.unreadable) == (0, [2])
 
 
-def test_the_word_null_is_blank_only_in_value_and_units(tmp_path):
-    folder = write_raw(tmp_path, observations=[
+def test_the_word_null_stays_in_a_name(tmp_path):
+    folder = write_raw(tmp_path, patients=[PATIENT | {"LAST": "Null", "RACE": "null"}], observations=[
         {"VALUE": "null", "UNITS": " NULL ", "DESCRIPTION": "null", "TYPE": "\u2003\u00a0text "}])
     con = duckdb.connect()
     load(con, folder)
     row = con.execute("SELECT VALUE, UNITS, DESCRIPTION, TYPE FROM raw_observations").fetchone()
     assert row == (None, None, "null", "text")
+    assert con.execute("SELECT LAST, RACE FROM raw_patients").fetchone() == ("Null", None)
 
 
 def test_raw_rows_never_spill_to_disk(tmp_path):

@@ -192,6 +192,16 @@ def test_more_mixes_than_we_can_try_are_refused(monkeypatch):
     assert check(EVERYONE, groups, people((25, 125)), 10).rule == "too_many_mixes"
 
 
+@pytest.mark.parametrize("questions", [50, 70])
+def test_numbers_too_large_for_64_bits_are_refused(questions):
+    # Only a much higher max_answers gets here. More questions need fractions with larger numbers.
+    rng = random.Random(1)
+    crowds = [range(start, start + 20) for start in range(0, 20 * 110, 20)]
+    groups = [frozenset(p for crowd in crowds if rng.random() < 0.5 for p in crowd) for _ in range(questions)]
+    finding = check(frozenset(range(20 * 110)), groups[:-1], groups[-1], 10)
+    assert finding and finding.rule == "too_many_mixes"
+
+
 def test_a_full_study_on_the_real_number_of_patients_is_quick():
     rng = random.Random(1)
     everyone = people((0, 3539))

@@ -149,36 +149,50 @@ def test_both_programs_know_the_same_metformin_names_and_codes():
     assert set(brands) == listed - codes - {"metformin"}
 
 
-@pytest.mark.parametrize("change", [
-    {"TYPE": "Numeric"}, {"TYPE": "text"}, {"VALUE": "+6.5"}, {"VALUE": "6."},
-    {"VALUE": "\u20036.5"},
-    {"VALUE": "00000006.5"}, {"VALUE": "5.7000000000000001"}, {"VALUE": "5.7000000000000003"},
-    {"VALUE": "5.70000000000001"}, {"VALUE": "20.0000000000000001"}, {"VALUE": "0" * 400 + "6.5"},
-    {"UNITS": ""}, {"UNITS": "NULL"}, {"UNITS": "", "VALUE": "48"},
-    {"UNITS": "mmol/mol", "VALUE": "00000048"},
-    {"TYPE": "text", "VALUE": "high"}, {"TYPE": "other"}, {"VALUE": "1e1"}, {"VALUE": "."},
-    {"DATE": "2015-06-01T25:99:00Z"}, {"DATE": "2015-06-01 in the morning"},
-    {"DATE": "2015-06-01T"},
-    {"DATE": "2015-06-01T24:00:00Z"}, {"DATE": "2015-06-01 08:30"},
-    {"DATE": "2015-06-01T08:30:00.250+05:30"},
+# The answers below come from the brief, because two programs that agree can be wrong together.
+@pytest.mark.parametrize("answer, changes", [
+    (1, [{"TYPE": "Numeric"}, {"TYPE": "text"}, {"VALUE": "+6.5"}, {"VALUE": "6."},
+         {"VALUE": "\u20036.5"}, {"VALUE": "00000006.5"}, {"VALUE": "0" * 400 + "6.5"},
+         {"VALUE": "5.70000000000001"}, {"VALUE": "20.0000000000000001"},
+         {"UNITS": ""}, {"UNITS": "NULL"}, {"UNITS": "mmol/mol", "VALUE": "00000048"},
+         {"DATE": "2015-06-01 08:30"}, {"DATE": "2015-06-01T08:30:00.250+05:30"}]),
+    (0, [{"VALUE": "5.7000000000000001"}, {"VALUE": "5.7000000000000003"},
+         {"UNITS": "", "VALUE": "48"}, {"TYPE": "text", "VALUE": "high"}, {"TYPE": "other"},
+         {"VALUE": "1e1"}, {"VALUE": "."}, {"DATE": "2015-06-01T25:99:00Z"},
+         {"DATE": "2015-06-01 in the morning"}, {"DATE": "2015-06-01T"},
+         {"DATE": "2015-06-01T24:00:00Z"}]),
 ])
-def test_both_programs_agree_on_an_odd_result(change, tmp_path, research_question, settings):
-    files = one_patient()
-    files["observations"][0] |= change
-    agree(files, tmp_path, research_question, settings)
+def test_both_programs_read_an_odd_result_right(
+        answer, changes, tmp_path, research_question, settings):
+    for number, change in enumerate(changes):
+        files = one_patient()
+        files["observations"][0] |= change
+        agree(files, tmp_path / str(number), research_question, settings, answer)
 
 
-@pytest.mark.parametrize("change", [
-    {"DESCRIPTION": "MetforminHCl"}, {"DESCRIPTION": "Metformin500"},
-    {"DESCRIPTION": "metformin_er"},
-    {"DESCRIPTION": "Actoplus  Met"}, {"DESCRIPTION": "Zituvimet"}, {"DESCRIPTION": "Actos"},
-    {"DESCRIPTION": ""}, {"DESCRIPTION": "White tablet"}, {"DESCRIPTION": "", "CODE": "861025"},
-    {"DESCRIPTION": "", "CODE": "314076"}, {"CODE": "1"}, {"CODE": ""},
+@pytest.mark.parametrize("answer, changes", [
+    (1, [{"DESCRIPTION": "MetforminHCl"}, {"DESCRIPTION": "Metformin500"},
+         {"DESCRIPTION": "metformin_er"}, {"DESCRIPTION": "Actoplus  Met"},
+         {"DESCRIPTION": "Zituvimet"}, {"DESCRIPTION": ""}, {"DESCRIPTION": "White tablet"},
+         {"DESCRIPTION": "", "CODE": "861025"}, {"CODE": "1"},
+         # When the code and the name disagree, the patient got what either one says.
+         {"DESCRIPTION": "Actos"}, {"DESCRIPTION": "Glipizide 2.5 MG", "CODE": "861731"},
+         {"CODE": "314076"}]),
+    (0, [{"DESCRIPTION": "", "CODE": "314076"}, {"DESCRIPTION": "Actos", "CODE": "314076"}]),
 ])
-def test_both_programs_agree_on_an_odd_drug(change, tmp_path, research_question, settings):
-    files = one_patient()
-    files["medications"][0] |= change
-    agree(files, tmp_path, research_question, settings)
+def test_both_programs_read_an_odd_drug_right(
+        answer, changes, tmp_path, research_question, settings):
+    for number, change in enumerate(changes):
+        files = one_patient()
+        files["medications"][0] |= change
+        agree(files, tmp_path / str(number), research_question, settings, answer)
+
+
+def test_a_number_has_at_most_7_digits_before_the_point():
+    for text in ["1234567", "0001234567.5", "-.5"]:
+        assert plain_check.NUMBER.fullmatch(text)
+    for text in ["12345678", "12345678.5", "00012345678"]:
+        assert not plain_check.NUMBER.fullmatch(text)
 
 
 @pytest.mark.parametrize("column, number, code, answer", [
@@ -224,13 +238,12 @@ def one_patient():
     return files
 
 
-def agree(files, tmp_path, question, settings, answer=None):
-    (tmp_path / "data").mkdir()
-    write(tmp_path / "data", files)
-    ours, theirs = both_programs(tmp_path / "data", tmp_path / "out", question, settings)
+def agree(files, place, question, settings, answer):
+    (place / "data").mkdir(parents=True)
+    write(place / "data", files)
+    ours, theirs = both_programs(place / "data", place / "out", question, settings)
+    assert (ours[0], theirs[0]) == (answer, answer), files
     assert ours == theirs
-    if answer is not None:
-        assert theirs[0] == answer
 
 
 def test_no_code_holds_the_answer():

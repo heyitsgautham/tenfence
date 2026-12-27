@@ -23,6 +23,10 @@ LAYOUT = {
 # Every kind of space, because DuckDB's trim() takes only the plain one unless we list the others.
 SPACES = "".join(chr(number) for number in range(0x3001) if chr(number).isspace())
 
+# In these columns the word null means blank. In a name it can be a real surname.
+NULL_IS_BLANK = {"BIRTHDATE", "DEATHDATE", "START", "STOP", "DATE", "VALUE", "UNITS", "GENDER", "RACE",
+                 "ETHNICITY"}
+
 
 @dataclass(frozen=True)
 class FileCount:
@@ -107,7 +111,7 @@ def tidy(column: str) -> str:
     # character other than a letter, digit or sign.
     text = (f"nullif(CASE WHEN regexp_matches({column}, '^[^!-~]|[^!-~]$') "
             f"THEN trim({column}, $spaces) ELSE {column} END, '')")
-    if column in ("VALUE", "UNITS"):
+    if column in NULL_IS_BLANK:
         text = f"CASE WHEN lower({text}) <> 'null' THEN {text} END"
     return text
 

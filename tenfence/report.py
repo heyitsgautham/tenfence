@@ -86,7 +86,8 @@ def write(
 
     report.write_text("\n".join([
         "# Tenfence report", "",
-        "This report counts rows and never patients.", "",
+        "This report is for the data owner, because it counts rows exactly, also small numbers of them.",
+        "In particular, one row in patients.csv is one patient.", "",
         "## Rows in each file", "", "```text", table(balances), "```", "",
         "## What each rule did", "",
         "The first rule that rejects or removes a row wins, so each row is counted there once.",

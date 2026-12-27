@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -159,13 +160,13 @@ def test_other_data_or_another_limit_gets_another_dataset_id(edge_folder, tmp_pa
     for name in ("patients", "conditions"):
         (tmp_path / f"{name}.csv").write_bytes((edge_folder / f"{name}.csv").read_bytes())
     files = ("patients", "conditions")
-    same = building.dataset_id(edge_folder, files, b"k", 10)
-    assert building.dataset_id(tmp_path, files, b"k", 10) == same
-    assert building.dataset_id(tmp_path, files, b"k", 20) != same
+    same = building.dataset_id(edge_folder, files, b"k", "10")
+    assert building.dataset_id(tmp_path, files, b"k", "10") == same
+    assert building.dataset_id(tmp_path, files, b"k", "20") != same
     with open(tmp_path / "conditions.csv", "a") as file:
         file.write("\n")
-    assert building.dataset_id(tmp_path, files, b"k", 10) != same
-    assert building.dataset_id(edge_folder, files, b"other", 10) != same
+    assert building.dataset_id(tmp_path, files, b"k", "10") != same
+    assert building.dataset_id(edge_folder, files, b"other", "10") != same
 
 
 def test_a_higher_limit_starts_a_new_ledger(edge_folder, tmp_path, research_question):
@@ -268,3 +269,39 @@ def test_the_report_counts_every_blanked_or_merged_cell(tmp_path, settings):
     assert "| `rare_ethnicity` | patients | 9 |" in report
     log = (tmp_path / "out" / "row_log.csv").read_text("utf-8")
     assert (log.count("sex_unknown"), log.count("race_unknown"), log.count("rare_")) == (9, 2, 0)
+
+
+def test_another_as_of_date_starts_a_new_ledger_only_when_it_drops_other_rows(tmp_path, monkeypatch, settings):
+    data = tmp_path / "data"
+    data.mkdir()
+    write_raw(data, patients=[PATIENT], observations=[
+        RESULT | {"DATE": day} for day in ("2015-06-01", "2016-06-01", "2026-12-29", "2099-01-01")])
+
+    class Clock(date):
+        today_is = date(2026, 12, 28)
+
+        @classmethod
+        def today(cls):
+            return cls.today_is
+
+    monkeypatch.setattr(building, "date", Clock)
+
+    def dataset(as_of):
+        build(data, tmp_path / "out", tmp_path / "key", as_of, True, settings)
+        with open_store(tmp_path / "out", settings) as con:
+            return con.execute("SELECT dataset_id FROM build_info").fetchone()[0]
+
+    plain = dataset(None)
+    Clock.today_is = date(2026, 12, 30)  # a plain run later never resets the guard
+    assert dataset(None) == plain
+    assert dataset(date(2099, 1, 1)) == plain  # drops nothing
+    early = dataset(date(2015, 12, 31))
+    assert early != plain
+    assert dataset(date(2016, 1, 31)) == early  # another date that drops the same rows
+    assert dataset(date(2016, 12, 31)) not in (plain, early)
+
+
+def test_the_report_says_that_it_can_count_patients(edge_store):
+    report = (edge_store / "report.md").read_text("utf-8")
+    assert "never patients" not in report
+    assert "one row in patients.csv is one patient" in report

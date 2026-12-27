@@ -104,7 +104,8 @@ def raw_identifiers(con) -> set[str]:
 def holds_any(path: Path, identifiers: set[str]) -> bool:
     """Return whether a text file holds an identifier of 6 characters or more."""
     text = path.read_text("utf-8").lower()
-    # Searching a big log for 100,000 identifiers is slow, so first drop the ones whose first 6
-    # characters are nowhere in it.
+    # Searching a big log for 100,000 identifiers is slow, so first drop the ones with any 6
+    # characters in a row that are nowhere in it.
     pieces = {text[start:start + 6] for start in range(len(text) - 5)}
-    return any(name[:6] in pieces and name in text for name in identifiers if len(name) >= 6)
+    return any(all(name[start:start + 6] in pieces for start in range(len(name) - 5)) and name in text
+               for name in identifiers if len(name) >= 6)

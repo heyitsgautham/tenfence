@@ -112,6 +112,17 @@ def test_the_last_good_value_touches_no_rule(file, good, change, tmp_path):
     assert con.execute("SELECT rule FROM row_log").fetchall() == []
 
 
+@pytest.mark.parametrize("word", ["NULL", " null "])
+def test_the_word_null_in_a_date_is_a_missing_date(word, tmp_path):
+    con, _ = cleaned(tmp_path, patients=[PATIENT | {"DEATHDATE": word}],
+                     conditions=[CONDITION | {"START": word, "STOP": word}],
+                     medications=[DRUG | {"START": word}, DRUG | {"STOP": word}],
+                     observations=[RESULT | {"DATE": word}])
+    assert con.execute("SELECT file, position, rule FROM row_log ORDER BY ALL").fetchall() == [
+        ("conditions", 1, "start_missing"), ("medications", 1, "date_missing"),
+        ("observations", 1, "date_missing")]
+
+
 def test_every_rule_has_a_case():
     for file, rules in RULES.items():
         assert {rule.name for rule in rules} == {"repeated_row", *CASES[file][1]}
@@ -322,7 +333,8 @@ def test_a_wrong_line_in_units_csv_stops_with_its_number(change, monkeypatch):
     ("1", "insulin human  isophane 70 UNT/ML [Humulin]", ["insulin human"]),
     ("860975", None, ["metformin"]),
     ("861731", "Ann Smith", ["glipizide", "metformin"]),
-    ("860975", "Lisinopril 10 MG", ["lisinopril"]),  # the name wins
+    ("861731", "Glipizide 2.5 MG", ["glipizide", "metformin"]),  # the name leaves one out
+    ("860975", "Lisinopril 10 MG", ["lisinopril", "metformin"]),  # they disagree, so take both
     ("1", "Ann Smith 860975 MG", []),  # a code counts only in the code column
     ("1", None, []),
 ])

@@ -95,11 +95,12 @@ def verify(args) -> int:
     question = parse(read_file(RESEARCH_QUESTION), dates_shifted=True)
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "out"
-        balances = build(args.data, out, Path(folder) / "key", args.as_of, True, settings)
+        as_of = args.as_of or date.today()
+        balances = build(args.data, out, Path(folder) / "key", as_of, True, settings)
         with open_store(out, settings) as con:
             ours = len(patients(con, question))
     our_rows = {name: balance.read for name, balance in balances.items()}
-    theirs, their_rows = check(args.data, args.as_of)
+    theirs, their_rows = check(args.data, as_of)
 
     print("Rows per file   " + ("match" if our_rows == their_rows else "DO NOT MATCH"))
     if ours != theirs:
@@ -167,7 +168,7 @@ def make_parser() -> argparse.ArgumentParser:
 
     def add_data(to):
         to.add_argument("--data", type=Path, required=True, help="folder with the four raw files")
-        to.add_argument("--as-of", type=date.fromisoformat, default=date.today(), metavar="DATE",
+        to.add_argument("--as-of", type=date.fromisoformat, metavar="DATE",
                         help="dates later than this count as the future, default today")
 
     def add_store(to):
