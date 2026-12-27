@@ -1,0 +1,14 @@
+# The brief's question, counting only tests in the first 365 days.
+
+[start]
+drug = "metformin"
+min_age = 18
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes
+
+[[has]]
+lab = "4548-4"          # HbA1c, in %
+above = 5.7
+within_days = 365
+when = "after"

@@ -1,11 +1,31 @@
 """Checks a question, puts it in standard form and reads it back in English."""
 
+import json
+import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from pathlib import Path
 
-from tenfence.settings import Stop
+from tenfence.settings import Stop, rule_rows
+
+DIAGNOSES = {row["code"]: row["name"] for row in rule_rows("diagnoses.csv")}
+GENERICS = {name for row in rule_rows("drugs.csv") for name in row["generic"].split("|")}
+LABS = {row["code"]: row for row in rule_rows("units.csv")}
+
+SEXES = {"F": "female", "M": "male"}
+RACES = ("asian", "black", "hawaiian", "native", "other", "white")
+ETHNICITIES = ("hispanic", "nonhispanic")
+WHEN = {
+    "any": "on any date",
+    "before": "on an earlier day than the start",
+    "on_or_before": "on the start day or earlier",
+    "after": "on a later day than the start",
+    "on_or_after": "on the start day or later",
+}
+LIMITS = {"above": "above", "at_least": "at or above", "below": "below", "at_most": "at or below"}
+MAX_BLOCKS = 8
+MAX_NAMES = 10
 
 
 class BadQuestion(Exception):
@@ -74,16 +94,264 @@ def read_file(path: Path) -> dict:
         raise Stop(f"{path} is not a valid TOML file.")
 
 
+# One check per field. Each returns the value in standard form or raises Wrong.
+# No check looks at the data, so a code that nobody has gets the same reply as a rare one.
+
+
+class Wrong(Exception):
+    """Says what a field allows, and never quotes what was typed."""
+
+
+def whole(low: int, high: int):
+    def check(value) -> int:
+        # type() and not isinstance(), because Python counts true as the whole number 1.
+        if type(value) is not int or not low <= value <= high:
+            raise Wrong(f"must be a whole number from {low} to {high}")
+        return value
+    return check
+
+
+def one_of(allowed):
+    def check(value) -> str:
+        if type(value) is not str or value not in allowed:
+            raise Wrong(f"must be one of {', '.join(allowed)}")
+        return value
+    return check
+
+
+def list_of(check_one):
+    def check(value) -> tuple[str, ...]:
+        names = value if type(value) is list else [value]
+        if not 1 <= len(names) <= MAX_NAMES:
+            raise Wrong(f"must hold 1 to {MAX_NAMES} names")
+        return tuple(sorted({check_one(name) for name in names}))
+    return check
+
+
+def number(value) -> float:
+    # The size limit also stops NaN and infinity, which both TOML and JSON let through.
+    if type(value) not in (int, float) or not abs(value) < 1e12:
+        raise Wrong("must be an ordinary number")
+    return float(value) + 0.0  # adding 0 turns -0.0 into 0.0
+
+
+def yes_or_no(value) -> bool:
+    if type(value) is not bool:
+        raise Wrong("must be true or false")
+    return value
+
+
+def day(value) -> date:
+    if type(value) is str and re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:  # not a day in the calendar
+            pass
+    if type(value) is not date:  # TOML has real dates, and JSON has only text
+        raise Wrong("must be a real date written as YYYY-MM-DD")
+    return value
+
+
+def drug(value) -> str:
+    if type(value) is not str or not (value in GENERICS or re.fullmatch("[0-9]{1,8}", value)):
+        raise Wrong("must be a generic name from rules/drugs.csv in small letters, or an RxNorm code")
+    return value
+
+
+def diagnosis(value) -> str:
+    if type(value) is not str or not re.fullmatch("[0-9]{6,18}", value):
+        raise Wrong("must be a SNOMED code of 6 to 18 digits, in quotes")
+    return value
+
+
+def lab(value) -> str:
+    if type(value) is not str or not (
+        value in LABS or re.fullmatch("[0-9]{1,7}-[0-9]|[0-9]{6,18}", value)
+    ):
+        raise Wrong('must be a lab code such as "4548-4", in quotes')
+    return value
+
+
+AGES = {"min_age": whole(0, 90), "max_age": whole(0, 90)}
+START_FIELDS = {"drug": drug, "diagnosis": diagnosis, **AGES, "on_or_after": day, "before": day}
+PATIENT_FIELDS = {"sex": one_of(SEXES), "race": one_of(RACES), "ethnicity": one_of(ETHNICITIES)}
+HAS_FIELDS = {
+    "diagnosis": list_of(diagnosis),
+    "drug": list_of(drug),
+    "lab": list_of(lab),
+    **dict.fromkeys(LIMITS, number),
+    "when": one_of(WHEN),
+    "within_days": whole(1, 36500),
+    **AGES,
+    "min_times": whole(1, 1000),
+    "absent": yes_or_no,
+}
+
+
 def parse(raw: dict, dates_shifted: bool) -> Question:
     """Check a question and return it in standard form, or raise BadQuestion."""
-    raise NotImplementedError
+    if type(raw) is not dict or raw.keys() - {"start", "patient", "has"}:
+        raise BadQuestion(["A question can hold only start, patient and has blocks"])
+    if not any(raw.values()):
+        raise BadQuestion(["A question needs at least one start, patient or has block"])
+    problems = []
+    start = patient = None
+    if "start" in raw:
+        start = parse_start(raw["start"], dates_shifted, problems)
+    if "patient" in raw:
+        patient = PatientRule(**read_block(raw["patient"], "patient", PATIENT_FIELDS, problems))
+        if not raw["patient"]:
+            problems.append(f"patient needs at least one of {', '.join(PATIENT_FIELDS)}")
+    blocks = raw.get("has", [])
+    if type(blocks) is not list or len(blocks) > MAX_BLOCKS:
+        problems.append(f"has must be a list of at most {MAX_BLOCKS} blocks")
+        blocks = []
+    has = [parse_has(block, f"has[{i}]", "start" in raw, problems) for i, block in enumerate(blocks)]
+    if problems:
+        raise BadQuestion(problems)
+    # Sorted by their text, so the order in the file doesn't matter. A repeated block counts once.
+    return Question(start, patient, tuple(sorted(set(has), key=repr)))
+
+
+def parse_start(block, dates_shifted: bool, problems: list[str]) -> Start | None:
+    values = read_block(block, "start", START_FIELDS, problems)
+    kind = only_kind(block, values, "start", ("drug", "diagnosis"), problems)
+    if dates_shifted and ("on_or_after" in values or "before" in values):
+        problems.append("start can't use calendar dates, because this store has shifted dates. "
+                        "Its owner can build it again with --no-shift")
+    return Start(kind, values.pop(kind), **values) if kind else None
+
+
+def parse_has(block, where: str, has_start: bool, problems: list[str]) -> Has | None:
+    values = read_block(block, where, HAS_FIELDS, problems)
+    kind = only_kind(block, values, where, ("diagnosis", "drug", "lab"), problems)
+    if values.get("when", "any") != "any" and not has_start:
+        problems.append(f"{where}.when needs a start block to compare with")
+    if "within_days" in values and values.get("when") not in ("after", "before"):
+        problems.append(f'{where}.within_days needs when = "after" or "before"')
+    if not kind:
+        return None
+    names = values.pop(kind)
+    if LIMITS.keys() & values.keys():
+        if kind != "lab":
+            problems.append(f"{where} can compare numbers only for a lab")
+        elif not all(name in LABS for name in names):
+            problems.append(f"{where}.lab has no row in rules/units.csv, "
+                            "so it can't be compared with a number")
+        elif len({LABS[name]["unit"] for name in names}) > 1:
+            problems.append(f"{where}.lab mixes units, so one number can't fit every lab in it")
+    return Has(kind, names, **values)
+
+
+def read_block(block, where: str, checks: dict, problems: list[str]) -> dict:
+    """Run each field through its own check, and return the ones that pass."""
+    if type(block) is not dict:
+        problems.append(f"{where} must be a block of named fields")
+        return {}
+    if block.keys() - checks.keys():
+        problems.append(f"{where} has an unknown field. It can have {', '.join(checks)}")
+    values = {}
+    for name, check in checks.items():
+        if name in block:
+            try:
+                values[name] = check(block[name])
+            except Wrong as error:
+                problems.append(f"{where}.{name} {error}")
+    return values
+
+
+def only_kind(block, values: dict, where: str, kinds: tuple[str, ...], problems: list[str]) -> str | None:
+    """Return the one kind of record that a block asks about, if its name passed its check."""
+    asked = [kind for kind in kinds if type(block) is dict and kind in block]
+    if len(asked) != 1:
+        problems.append(f"{where} needs exactly one {', '.join(kinds[:-1])} or {kinds[-1]}")
+        return None
+    return asked[0] if asked[0] in values else None
 
 
 def key(question: Question) -> str:
     """Return the same text for two questions that mean the same thing."""
-    raise NotImplementedError
+    # Leave out fields at their default, so adding a new field later keeps the old keys.
+    def filled(block):
+        return {field.name: getattr(block, field.name) for field in fields(block)
+                if getattr(block, field.name) != field.default}
+
+    blocks = {"start": question.start and filled(question.start),
+              "patient": question.patient and filled(question.patient),
+              "has": [filled(has) for has in question.has]}
+    return json.dumps(blocks, default=str)  # str() writes a date as YYYY-MM-DD
 
 
 def english(question: Question) -> str:
     """Return the question as one English sentence, with names from the rule files only."""
-    raise NotImplementedError
+    parts = []
+    if question.start:
+        parts.append(start_text(question.start))
+    if question.patient:
+        parts.append(patient_text(question.patient))
+    parts += [has_text(has) for has in question.has]
+    if len(parts) > 2:
+        parts = [", ".join(parts[:-1]) + ",", parts[-1]]  # a comma before the last "and"
+    return f"Patients who {' and '.join(parts)}."
+
+
+def start_text(start: Start) -> str:
+    verb = "started" if start.kind == "drug" else "were first diagnosed with"
+    text = f"{verb} {name_text(start.kind, start.name)}{age_text(start)}"
+    if start.on_or_after:
+        text += f" on or after {start.on_or_after}"
+    if start.before:
+        text += f" before {start.before}"
+    return text
+
+
+def patient_text(patient: PatientRule) -> str:
+    words = [SEXES.get(patient.sex), patient.race and f"of race {patient.race}",
+             patient.ethnicity and f"of ethnicity {patient.ethnicity}"]
+    return "are " + " and ".join(word for word in words if word)
+
+
+def has_text(has: Has) -> str:
+    names = " or ".join(name_text(has.kind, name) for name in has.names)
+    if has.kind == "lab":
+        limits = [f"{words} {number_text(getattr(has, field))}"
+                  for field, words in LIMITS.items() if getattr(has, field) is not None]
+        text = f"at least 1 {names} result" if has.min_times == 1 else f"{names} results"
+        if limits:
+            unit = LABS[has.names[0]]["unit"]
+            # A unit such as {score} is only a label for a plain count.
+            text += f" {' and '.join(limits)}" + ("" if unit.startswith("{") else f" {unit}")
+    elif has.kind == "drug":
+        text = f"a prescription for {names}"
+    else:
+        text = names
+    text += age_text(has)
+    if has.min_times > 1:
+        text += f" on at least {has.min_times} different dates"
+    if has.min_times == 1 or has.when != "any":
+        text += f" {WHEN[has.when]}"
+    if has.within_days:
+        text += f" and within {has.within_days} day{'s' if has.within_days > 1 else ''} of it"
+    return ("do not have " if has.absent else "have ") + text
+
+
+def age_text(block: Start | Has) -> str:
+    if block.min_age is None and block.max_age is None:
+        return ""
+    if block.max_age is None:
+        return f" at age {block.min_age} or over"
+    if block.min_age is None:
+        return f" at age {block.max_age} or under"
+    return f" at age {block.min_age} to {block.max_age}"
+
+
+def name_text(kind: str, name: str) -> str:
+    if kind == "diagnosis":
+        return f"{DIAGNOSES[name]} ({name})" if name in DIAGNOSES else f"diagnosis code {name}"
+    if kind == "lab":
+        return LABS[name]["name"] if name in LABS else f"lab code {name}"
+    return name if name in GENERICS else f"RxNorm code {name}"
+
+
+def number_text(value: float) -> str:
+    return repr(value).removesuffix(".0")  # 6.0 reads as 6, and no digit is rounded away

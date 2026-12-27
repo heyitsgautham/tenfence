@@ -1,0 +1,13 @@
+# How many adults with type 2 diabetes had a high HbA1c after they started metformin?
+
+[start]
+drug = "metformin"      # the first START date of this drug
+min_age = 18
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes, any date
+
+[[has]]
+lab = "4548-4"          # HbA1c, in %
+above = 5.7
+when = "after"          # a later calendar day than the start

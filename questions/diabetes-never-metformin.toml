@@ -1,0 +1,8 @@
+# Type 2 diabetes, and never prescribed metformin.
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes
+
+[[has]]
+drug = "metformin"
+absent = true

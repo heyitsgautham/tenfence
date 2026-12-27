@@ -1,0 +1,12 @@
+# High blood pressure, on lisinopril, and a high reading after starting it.
+
+[start]
+drug = "lisinopril"
+
+[[has]]
+diagnosis = "59621000"  # high blood pressure
+
+[[has]]
+lab = "8480-6"          # systolic blood pressure, in mm[Hg]
+above = 140
+when = "after"

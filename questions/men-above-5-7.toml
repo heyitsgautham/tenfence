@@ -1,0 +1,16 @@
+# The brief's question for men. See women-above-5-7.toml.
+
+[start]
+drug = "metformin"
+min_age = 18
+
+[patient]
+sex = "M"
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes
+
+[[has]]
+lab = "4548-4"          # HbA1c, in %
+above = 5.7
+when = "after"

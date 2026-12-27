@@ -1,0 +1,32 @@
+# Copy this file, then remove the # in front of each line you need.
+# A patient counts when they fit the start block, the patient block and every has block.
+# As it stands, this asks how many patients have type 2 diabetes.
+
+# [start]                        # the earliest dated record of this drug or diagnosis
+# drug = "metformin"             # a generic name in small letters, or an RxNorm code
+# diagnosis = "44054006"         # or a SNOMED code, but only one of the two
+# min_age = 18                   # age on that day, 0 to 90
+# max_age = 64
+# on_or_after = 2015-01-01       # only on a store built with --no-shift
+# before = 2020-01-01
+
+# [patient]
+# sex = "F"                      # F or M
+# race = "white"                 # asian, black, hawaiian, native, other or white
+# ethnicity = "nonhispanic"      # hispanic or nonhispanic
+
+[[has]]                          # up to 8 of these blocks, and one record must fit a whole block
+diagnosis = "44054006"           # one code, or a list of up to 10 that means any of them
+
+# [[has]]
+# drug = ["metformin", "insulin glargine"]
+# absent = true                  # the patient must not have this
+
+# [[has]]
+# lab = "4548-4"                 # HbA1c, in %. Units are in tenfence/rules/units.csv
+# above = 5.7                    # or at_least, below, at_most
+# when = "after"                 # any, before, on_or_before, after or on_or_after the start day
+# within_days = 365              # only with after or before
+# min_age = 18
+# max_age = 64
+# min_times = 2                  # on at least this many different dates

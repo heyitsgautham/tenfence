@@ -1,0 +1,8 @@
+# Type 2 diabetes diagnosed on an earlier day than the first metformin prescription.
+
+[start]
+drug = "metformin"
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes
+when = "before"

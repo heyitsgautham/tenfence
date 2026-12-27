@@ -1,0 +1,14 @@
+# The brief's question, with a high result on at least 2 different dates.
+
+[start]
+drug = "metformin"
+min_age = 18
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes
+
+[[has]]
+lab = "4548-4"          # HbA1c, in %
+above = 5.7
+min_times = 2
+when = "after"

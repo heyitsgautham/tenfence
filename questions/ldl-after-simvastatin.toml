@@ -1,0 +1,9 @@
+# LDL cholesterol still high after starting simvastatin.
+
+[start]
+drug = "simvastatin"
+
+[[has]]
+lab = "18262-6"         # LDL cholesterol, in mg/dL
+above = 130
+when = "after"

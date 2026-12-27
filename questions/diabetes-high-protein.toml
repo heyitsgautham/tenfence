@@ -1,0 +1,8 @@
+# Type 2 diabetes with a high total protein. The wrong unit label is fixed first.
+
+[[has]]
+diagnosis = "44054006"  # type 2 diabetes
+
+[[has]]
+lab = "2885-2"          # total protein, in g/dL
+above = 7.5
