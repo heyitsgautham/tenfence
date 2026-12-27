@@ -1,18 +1,24 @@
-"""The commands, their options and the safe error handler.
-
-Each command imports what it needs, so `ask` doesn't load the web server.
-"""
+"""The commands, their options and the safe error handler."""
 
 import argparse
+import os
 import re
+import signal
 import socket
 import sys
 import tempfile
 import textwrap
 import traceback
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
+from tenfence import report
+from tenfence.attack import as_text, attack
+from tenfence.broken import run_cases
+from tenfence.build import build
+from tenfence.count import patients
+from tenfence.ledger import ask, explain
+from tenfence.madeup import random_people
 from tenfence.question import BadQuestion, parse, read_file
 from tenfence.settings import KEY, LEDGER, PACKAGE, QUESTIONS, REPO, Stop, load_settings
 from tenfence.store import open_store
@@ -23,14 +29,14 @@ RESEARCH_QUESTION = QUESTIONS / "metformin.toml"
 
 
 def run(args) -> int:
-    from tenfence import report
-    from tenfence.build import build
-    from tenfence.ledger import ask
-
     settings = load_settings()
     raw = read_file(RESEARCH_QUESTION)
     balances = build(args.data, args.out, KEY, args.as_of, args.shift, settings)
     print(report.table(balances))
+    unlisted = (args.out / report.LOG_FILE).read_text("utf-8").count("drug_not_listed")
+    if unlisted:
+        print(f"\nNote      {unlisted:,} prescriptions have a drug that isn't in rules/drugs.csv. Find them in "
+              f"\n          {args.out / report.LOG_FILE} and ask for them by code.")
     # build() raises Stop when the scan or the date check fails, so both passed here.
     print("\nLeak scan          passed")
     if args.shift:
@@ -45,29 +51,28 @@ def run(args) -> int:
 
 
 def ask_one(args) -> int:
-    from tenfence.ledger import ask, explain
-
     settings = load_settings()
     raw = read_file(args.file)
     with open_store(args.out, settings) as con:
         reply = ask(raw, con, args.study, LEDGER, settings)
         code = show_reply(reply)
         if args.explain:
-            show_finding(explain(raw, con, args.study, LEDGER, settings))
+            print("\nOwner only, so don't share this part.")
+            for line in explain(raw, con, args.study, LEDGER, settings):
+                print(textwrap.fill(line, 80, subsequent_indent=" " * 10))
     return code
 
 
 def serve(args) -> int:
+    # Only this command needs the web server, which is slow to load.
     import uvicorn
 
     from tenfence.api import make_app
-    from tenfence.attack import attack
 
-    check_attack_store(args)
-    if args.store and not args.demo:
-        raise Stop("--store and --synthetic need --demo.")
+    if args.synthetic_store and not args.demo:
+        raise Stop("--synthetic-store needs --demo.")
     settings = load_settings()
-    demo = attack(args.store, settings) if args.demo else None
+    demo = attack(args.synthetic_store, settings) if args.demo else None
     try:
         # Open the port here, because uvicorn's own message for a busy port is turned off below.
         port = socket.create_server(("127.0.0.1", PORT))
@@ -83,9 +88,6 @@ def serve(args) -> int:
 
 
 def verify(args) -> int:
-    from tenfence.build import build
-    from tenfence.count import patients
-
     sys.path.insert(0, str(REPO / "check"))
     from plain_check import check
 
@@ -110,8 +112,6 @@ def verify(args) -> int:
 
 
 def break_it(args) -> int:
-    from tenfence.broken import run_cases
-
     cases = run_cases(load_settings())
     for number, case in enumerate(cases, start=1):
         print(f"{number:>2}  {'ok' if case.passed else 'FAILED'}  {case.bad_input}")
@@ -121,28 +121,17 @@ def break_it(args) -> int:
 
 
 def attack_it(args) -> int:
-    from tenfence.attack import as_text, attack
-
-    check_attack_store(args)
-    print(as_text(attack(args.store, load_settings())))
+    print(as_text(attack(args.synthetic_store, load_settings())))
     return DONE
 
 
 def sample(args) -> int:
-    from tenfence.madeup import random_people
-
     if args.folder.exists() and (not args.folder.is_dir() or any(args.folder.iterdir())):
         raise Stop(f"{args.folder} is not empty, so nothing was written.")
     args.folder.mkdir(parents=True, exist_ok=True)
-    random_people(args.folder, args.seed, args.patients)
-    print(f"Wrote {args.patients} made-up patients to {args.folder}.")
+    random_people(args.folder, seed=1, patients=400)
+    print(f"Wrote 400 made-up patients to {args.folder}.")
     return DONE
-
-
-def check_attack_store(args) -> None:
-    """The attack profiles one person, so the owner must say that the store is synthetic."""
-    if bool(args.store) != args.synthetic:
-        raise Stop("Use --store and --synthetic together, and only on made-up patients.")
 
 
 def show_reply(reply) -> int:
@@ -155,36 +144,10 @@ def show_reply(reply) -> int:
     return REFUSED
 
 
-def show_finding(finding) -> None:
-    """Print the rule behind a refusal, for the owner only."""
-    print("\nOwner only, so don't share this part.")
-    if finding is None:
-        print("No rule refuses this question.")
-        return
-    print(f"Rule      {finding.rule}")
-    print(f"Group     {finding.group_size} people")
-    print("Sum       question 0 is everyone, and the others are in the order they were answered")
-    for weight, number in finding.mix:
-        print(f"          {weight} x question {number}")
-
-
 def study_name(text: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9-]{1,30}", text):
         raise argparse.ArgumentTypeError("use 1 to 30 letters, digits and dashes")
     return text
-
-
-def day(text: str) -> date:
-    try:
-        return datetime.strptime(text, "%Y-%m-%d").date()
-    except ValueError:
-        raise argparse.ArgumentTypeError("write the date as YYYY-MM-DD")
-
-
-def above_zero(text: str) -> int:
-    if not text.isdecimal() or int(text) < 1:
-        raise argparse.ArgumentTypeError("use a whole number above 0")
-    return int(text)
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -198,7 +161,7 @@ def make_parser() -> argparse.ArgumentParser:
 
     def add_data(to):
         to.add_argument("--data", type=Path, required=True, help="folder with the four raw files")
-        to.add_argument("--as-of", type=day, default=date.today(), metavar="DATE",
+        to.add_argument("--as-of", type=date.fromisoformat, default=date.today(), metavar="DATE",
                         help="dates later than this count as the future, default today")
 
     def add_store(to):
@@ -206,8 +169,9 @@ def make_parser() -> argparse.ArgumentParser:
         to.add_argument("--study", type=study_name, default="main", help="default main")
 
     def add_attack_store(to):
-        to.add_argument("--store", type=Path, help="attack this store folder instead")
-        to.add_argument("--synthetic", action="store_true", help="confirm its patients are made up")
+        # The attack describes one person, so the option's name makes the owner confirm it.
+        to.add_argument("--synthetic-store", type=Path, metavar="DIR",
+                        help="attack this store instead, only if its patients are made up")
 
     added = command("run", run, "Build the store and answer the research question.")
     add_data(added)
@@ -230,13 +194,13 @@ def make_parser() -> argparse.ArgumentParser:
 
     added = command("sample", sample, "Write a folder of made-up patients.")
     added.add_argument("folder", type=Path, metavar="DIR")
-    added.add_argument("--seed", type=int, default=1, help="default 1")
-    added.add_argument("--patients", type=above_zero, default=400, help="default 400")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
+    os.umask(0o077)  # every file we make is readable by the owner only
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # so `kill` cleans up like Ctrl+C
     try:
         return args.function(args)
     except Stop as error:

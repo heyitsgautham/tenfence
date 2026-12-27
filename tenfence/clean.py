@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from tenfence.load import LAYOUT, make_table
-from tenfence.settings import Settings, Stop, rule_rows
+from tenfence.load import LAYOUT
+from tenfence.settings import CODE_SHAPES, Stop, rule_rows
+from tenfence.store import make_table
 
 
 @dataclass(frozen=True)
 class Rule:
-    """One cleaning rule. The action is rejected, removed, repaired or withheld."""
+    """One cleaning rule. The action is rejected, removed, repaired, withheld or noted."""
 
     name: str
     action: str
@@ -28,14 +29,22 @@ REPEATED = Rule("repeated_row", "removed", "", "row <> first_row",
                 "Every column equals an earlier row, so it adds nothing.")
 UNKNOWN_PATIENT = Rule("unknown_patient", "rejected", "PATIENT", "known_patient IS NULL",
                        "We can't use a record that belongs to nobody in patients.csv.")
-CODE_WHY = "The code does not have the shape this kind of code always has."
+
+
+def code_invalid(kind: str) -> Rule:
+    fits = f"regexp_full_match(CODE, '{CODE_SHAPES[kind]}')"
+    if kind == "lab":
+        fits += " OR CODE IN (FROM listed_labs)"  # such as QALY
+    return Rule("code_invalid", "rejected", "CODE",
+                f"({fits}) IS NOT TRUE OR CODE IN (FROM id_numbers)",
+                "The code has the wrong shape, or it is the ID number of a patient.")
 
 
 def date_rules(column: str) -> list[Rule]:
     """Return the rules for the date in a START or DATE column, which SQL below calls day."""
     return [
         Rule("date_impossible", "rejected", column, f"{column} IS NOT NULL AND day IS NULL",
-             "No such day exists, or the format is not YYYY-MM-DD, so the row is damaged."),
+             "No such day or time exists, or the format is not YYYY-MM-DD, so the row is damaged."),
         Rule("date_in_future", "rejected", column, "day > as_of()", "It can't have happened yet."),
         Rule("date_before_birth", "rejected", column, "day < birth",
              "It can't have happened before the patient was born."),
@@ -66,8 +75,7 @@ RULES = {
     "conditions": [
         REPEATED,
         UNKNOWN_PATIENT,
-        Rule("code_invalid", "rejected", "CODE",
-             "regexp_full_match(CODE, '[0-9]{6,18}') IS NOT TRUE", CODE_WHY),
+        code_invalid("diagnosis"),
         *date_rules("START"),
         Rule("start_missing", "repaired", "START", "START IS NULL",
              "A diagnosis counts from any date, so we keep it with a blank date."),
@@ -76,18 +84,17 @@ RULES = {
     "medications": [
         REPEATED,
         UNKNOWN_PATIENT,
-        Rule("code_invalid", "rejected", "CODE",
-             "regexp_full_match(CODE, '[0-9]{1,8}') IS NOT TRUE", CODE_WHY),
+        code_invalid("drug"),
         date_missing("START"),
         *date_rules("START"),
         STOP_UNUSABLE,
+        Rule("drug_not_listed", "noted", "DESCRIPTION", "len(generics) = 0",
+             "Neither the name nor the code is in drugs.csv. Ask for these by their code."),
     ],
     "observations": [
         REPEATED,
         UNKNOWN_PATIENT,
-        Rule("code_invalid", "rejected", "CODE",
-             "(regexp_full_match(CODE, '[0-9]{1,7}-[0-9]|[0-9]{6,18}') "
-             "OR CODE IN (FROM listed_labs)) IS NOT TRUE", CODE_WHY),
+        code_invalid("lab"),
         date_missing("DATE"),
         *date_rules("DATE"),
         Rule("type_unknown", "rejected", "TYPE", "(kind IN ('numeric', 'text')) IS NOT TRUE",
@@ -100,16 +107,38 @@ RULES = {
         Rule("unit_unknown", "rejected", "UNITS", "finding = 'unit_unknown'",
              "units.csv has no way to convert this unit for this lab."),
         Rule("value_out_of_range", "rejected", "VALUE", "finding = 'value_out_of_range'",
-             "The number is impossible in its unit, and we can't tell which part is wrong."),
+             "No living person has this number in this unit, and we can't tell which part is wrong."),
+        Rule("type_fixed", "repaired", "TYPE", "kind <> lower(TYPE)",
+             "units.csv lists this lab as a number, so the type is wrong and not the value."),
         Rule("unit_label_fixed", "repaired", "UNITS", "finding = 'unit_label_fixed'",
              "The number is impossible in its unit and fits exactly one other unit of this lab."),
         Rule("unit_converted", "repaired", "VALUE", "finding = 'unit_converted'",
              "The number was in another unit, so we converted it to the lab's standard unit."),
         Rule("text_withheld", "withheld", "VALUE",
-             "kind = 'text' AND (CODE, VALUE) NOT IN (FROM common_text)",
-             "Too few patients share this exact text, so it could point to one of them."),
+             "kind = 'text' AND category IS NULL",
+             "texts.csv does not list this text for this lab, so it could be anything, even a name."),
+        Rule("unit_not_checked", "withheld", "VALUE", "finding = 'unit_not_checked'",
+             "The lab is not in units.csv, so nobody can ask about its number."),
     ],
 }
+
+# What the report counts and nobody changes: the item, the file, the rows in SQL, and what it means.
+COUNTED_ONLY = [
+    ("after_death", "medications", "clean_medications WHERE day > death",
+     "Dated after the patient's death date."),
+    ("after_death", "observations", "clean_observations WHERE day > death",
+     "Dated after the patient's death date."),
+    ("encounter_blank", "observations", "clean_observations WHERE encounter IS NULL",
+     "No encounter ID."),
+    ("same_time_different_value", "observations",
+     # The source uses 5767-9 for both the look and the smell of urine, so two values are normal.
+     """(SELECT code FROM clean_observations WHERE code <> '5767-9'
+         GROUP BY patient, written_date, code HAVING count(DISTINCT written_value) > 1)""",
+     "Groups of rows with the same patient, time and lab but different values. "
+     "We can't tell which is right, so we keep them all."),
+    ("unit_respelled", "observations", "clean_observations WHERE finding = 'unit_respelled'",
+     "The unit label is another spelling of the standard unit."),
+]
 
 
 @dataclass(frozen=True)
@@ -157,20 +186,23 @@ def read_units() -> dict[str, dict[str, Unit]]:
 
 def check_number(labs, code: str | None, label: str | None, text: str) -> tuple:
     """Return what we found in one numeric result, its number and its unit."""
-    # At most 15 digits before the point, because a DOUBLE can't hold more exactly.
-    if not re.fullmatch(r"[+-]?([0-9]{1,15}(\.[0-9]*)?|\.[0-9]+)", text):
+    # At most 7 digits before the point. No lab needs more, and a longer number may be somebody's ID.
+    if not re.fullmatch(r"[+-]?([0-9]{1,7}(\.[0-9]*)?|\.[0-9]+)", text):
         return "value_not_a_number", None, None
     value = Decimal(text)
     if code not in labs:
-        return "unit_not_checked", float(value), None
+        return "unit_not_checked", None, None
     if label is None:
         return "unit_missing", None, None
     unit = labs[code].get(label.lower())
     if unit is None:
         return "unit_unknown", None, None
     if unit.fits(value):
-        same_spelling = unit.unit == label
-        finding = "unit_converted" if unit.converts() else None if same_spelling else "unit_respelled"
+        finding = None
+        if unit.converts():
+            finding = "unit_converted"
+        elif unit.unit != label:
+            finding = "unit_respelled"
         return finding, unit.standard(value), unit.unit
     others = [other for other in labs[code].values() if other is not unit and other.fits(value)]
     if unit.fix_label and len(others) == 1:
@@ -179,57 +211,81 @@ def check_number(labs, code: str | None, label: str | None, text: str) -> tuple:
 
 
 def read_drugs() -> dict[str, list[str]]:
-    """Read drugs.csv as {word: generic names}."""
+    """Read drugs.csv as {name, brand or RxNorm code: generic names}."""
     return {row["word"]: row["generic"].split("|") for row in rule_rows("drugs.csv")}
 
 
-def generic_names(drugs: dict[str, list[str]], description: str) -> list[str]:
-    """Return the generic names in a drug description, taken only from the shipped list."""
+def generic_names(drugs: dict[str, list[str]], code: str | None, description: str | None) -> list[str]:
+    """Return a drug's generic names, from its name or else from its code."""
     # The longest word comes first, so "ethinyl estradiol" is never read as "estradiol".
-    words = "|".join(re.escape(word) for word in sorted(drugs, key=len, reverse=True))
-    text = " ".join(description.lower().split())
-    found = re.findall(f"(?<![a-z0-9])(?:{words})(?![a-z0-9])", text)
-    return sorted({name for word in found for name in drugs[word]})
+    names = sorted((word for word in drugs if not word.isdigit()), key=len, reverse=True)
+    words = "|".join(re.escape(name) for name in names)
+    text = " ".join((description or "").lower().split())
+    found = {name for word in re.findall(f"(?<![a-z0-9])(?:{words})(?![a-z0-9])", text)
+             for name in drugs[word]}
+    # The research question depends on metformin, so also find it in "MetforminHCl" or "Metformin500".
+    if "metformin" in text:
+        found.add("metformin")
+    return sorted(found or drugs.get(code, []))
 
 
-def clean(con, settings: Settings, as_of: date) -> None:
+def clean(con, as_of: date) -> None:
     """Make the clean_* tables, with raw IDs and true dates, and the row_log table."""
     con.execute(f"CREATE MACRO as_of() AS DATE '{as_of}'")
-    # A date is YYYY-MM-DD, alone or before a "T" or a space. TRY_CAST gives NULL for 30 February.
+    # A day, then perhaps T or a space with a real time and time zone, then nothing else.
+    # TRY_CAST gives NULL for 30 February.
     con.execute("""
         CREATE MACRO to_day(text) AS CASE
-            WHEN regexp_matches(text, '^(19|[2-9][0-9])[0-9]{2}-[0-9]{2}-[0-9]{2}([T ]|$)')
+            WHEN regexp_full_match(text, '(19|[2-9][0-9])[0-9]{2}-[0-9]{2}-[0-9]{2}'
+                || '([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\\.[0-9]+)?)?'
+                || '(Z|[+-][0-9]{2}:[0-9]{2})?)?')
             THEN TRY_CAST(left(text, 10) AS DATE) END""")
     con.execute("""
         CREATE TABLE row_log (file TEXT, position BIGINT, position_kind TEXT, action TEXT, rule TEXT,
-                              "column" TEXT, kept_position BIGINT);
-        CREATE TABLE counted_only (item TEXT, file TEXT, rows BIGINT, codes TEXT[])""")
+                              "column" TEXT, kept_position BIGINT)""")
+    labs = read_units()
+    make_table(con, "listed_labs", {"code": "TEXT"}, [(code,) for code in labs])
+    find_id_numbers(con)
     clean_patients(con)
     clean_conditions(con)
     clean_medications(con)
-    clean_observations(con, settings.min_count)
-    count_only(con)
+    clean_observations(con, labs)
+
+
+def find_id_numbers(con) -> None:
+    """List the digits of patients' ID numbers, because one typed as a code looks like a code."""
+    make_table(con, "shipped_codes", {"code": "TEXT"},
+               [(row["code"],) for file in ("diagnoses.csv", "units.csv") for row in rule_rows(file)])
+    con.execute("""
+        CREATE TABLE id_numbers AS SELECT DISTINCT number FROM (
+            SELECT regexp_replace(unnest([SSN, DRIVERS, PASSPORT]), '[^0-9]', '', 'g') AS number
+            FROM raw_patients)
+        -- A shorter number can equal a real code by chance.
+        WHERE length(number) >= 8 AND number NOT IN (FROM shipped_codes)""")
 
 
 def check_rows(con, file: str, rows: str) -> None:
-    """Make checked_FILE from a query, where ending is the first rule that ends each row."""
+    """Make checked_FILE from a query and add ended_by, the first rule that ends each row.
+
+    A kept row has a blank ended_by. A row for a stranger has "unknown_patient".
+    """
     endings = " ".join(f"WHEN {rule.when} THEN '{rule.name}'" for rule in RULES[file]
                        if rule.action in ("removed", "rejected"))
-    con.execute(f"CREATE TABLE checked_{file} AS SELECT *, CASE {endings} END AS ending FROM ({rows})")
+    con.execute(f"CREATE TABLE checked_{file} AS SELECT *, CASE {endings} END AS ended_by FROM ({rows})")
 
 
 def keep_rows(con, file: str, columns: str) -> None:
     """Log every row a rule touched, and make clean_FILE from the rows that no rule ended."""
     for rule in RULES[file]:
         ends = rule.action in ("removed", "rejected")
-        touched = f"ending = '{rule.name}'" if ends else f"ending IS NULL AND ({rule.when})"
+        touched = f"ended_by = '{rule.name}'" if ends else f"ended_by IS NULL AND ({rule.when})"
         kept_position = "first_row" if rule is REPEATED else "NULL"
         con.execute(f"""
             INSERT INTO row_log SELECT '{file}', row, 'row', '{rule.action}', '{rule.name}',
                                        '{rule.column}', {kept_position}
             FROM checked_{file} WHERE {touched}""")
     con.execute(f"""
-        CREATE TABLE clean_{file} AS SELECT {columns} FROM checked_{file} WHERE ending IS NULL;
+        CREATE TABLE clean_{file} AS SELECT {columns} FROM checked_{file} WHERE ended_by IS NULL;
         DROP TABLE checked_{file}""")
 
 
@@ -273,66 +329,43 @@ def clean_conditions(con) -> None:
 
 def clean_medications(con) -> None:
     drugs = read_drugs()
-    described = con.execute(
-        "SELECT DISTINCT DESCRIPTION FROM raw_medications WHERE DESCRIPTION IS NOT NULL").fetchall()
-    make_table(con, "drug_names", {"described": "TEXT", "found": "TEXT[]"},
-               [(text, generic_names(drugs, text)) for (text,) in described])
+    described = con.execute("SELECT DISTINCT CODE, DESCRIPTION FROM raw_medications").fetchall()
+    make_table(con, "drug_names", {"drug_code": "TEXT", "described": "TEXT", "generics": "TEXT[]"},
+               [(*drug, generic_names(drugs, *drug)) for drug in described])
     check_rows(con, "medications", f"""
         SELECT *, {first_row("medications")}, to_day(START) AS day, {STOP_DAY}
         FROM raw_medications {JOIN_PATIENT}
-        LEFT JOIN drug_names ON described = DESCRIPTION""")
+        JOIN drug_names ON drug_code IS NOT DISTINCT FROM CODE
+                       AND described IS NOT DISTINCT FROM DESCRIPTION""")
     keep_rows(con, "medications", """
         known_patient AS patient, lower(ENCOUNTER) AS encounter, lower(PAYER) AS payer, CODE AS code,
-        coalesce(found, []) AS generics, birth, death, day, stop_day,
-        CASE WHEN regexp_full_match(DISPENSES, '[0-9]+') THEN TRY_CAST(DISPENSES AS INTEGER) END
-            AS dispenses,
-        CASE WHEN regexp_full_match(REASONCODE, '[0-9]{6,18}') THEN REASONCODE END AS reason_code""")
+        generics, birth, death, day, stop_day,
+        CASE WHEN regexp_full_match(REASONCODE, '[0-9]{6,18}') AND REASONCODE NOT IN (FROM id_numbers)
+             THEN REASONCODE END AS reason_code""")
 
 
-def clean_observations(con, min_count: int) -> None:
-    labs = read_units()
-    make_table(con, "listed_labs", {"code": "TEXT"}, [(code,) for code in labs])
+def clean_observations(con, labs: dict[str, dict[str, Unit]]) -> None:
+    con.execute("""
+        CREATE VIEW typed_observations AS SELECT *,
+            CASE WHEN lower(TYPE) = 'text' AND CODE IN (FROM listed_labs) THEN 'numeric'
+                 ELSE lower(TYPE) END AS kind
+        FROM raw_observations""")
     # Many rows share a lab, unit and value, so check each different result only once.
     results = con.execute("""
-        SELECT DISTINCT CODE, UNITS, VALUE FROM raw_observations
-        WHERE lower(TYPE) = 'numeric' AND VALUE IS NOT NULL""").fetchall()
+        SELECT DISTINCT CODE, UNITS, VALUE FROM typed_observations
+        WHERE kind = 'numeric' AND VALUE IS NOT NULL""").fetchall()
     make_table(con, "numbers", {"lab": "TEXT", "label": "TEXT", "written": "TEXT",
                                 "finding": "TEXT", "number": "DOUBLE", "unit": "TEXT"},
                [(*result, *check_number(labs, *result)) for result in results])
+    make_table(con, "texts", {"text_code": "TEXT", "category": "TEXT"},
+               [(row["code"], row["value"]) for row in rule_rows("texts.csv")])
     check_rows(con, "observations", f"""
-        SELECT *, {first_row("observations")}, to_day(DATE) AS day, lower(TYPE) AS kind
-        FROM raw_observations {JOIN_PATIENT}
+        SELECT *, {first_row("observations")}, to_day(DATE) AS day
+        FROM typed_observations {JOIN_PATIENT}
         LEFT JOIN numbers ON lab = CODE AND label IS NOT DISTINCT FROM UNITS
-                         AND written = CASE WHEN lower(TYPE) = 'numeric' THEN VALUE END""")
-    con.execute("""
-        CREATE TABLE common_text AS SELECT CODE, VALUE FROM checked_observations
-        WHERE ending IS NULL AND kind = 'text'
-        GROUP BY ALL HAVING count(DISTINCT known_patient) >= $min_count""", {"min_count": min_count})
+                         AND written = CASE WHEN kind = 'numeric' THEN VALUE END
+        LEFT JOIN texts ON text_code = CODE AND lower(category) = lower(VALUE)""")
     keep_rows(con, "observations", """
         known_patient AS patient, lower(ENCOUNTER) AS encounter, CODE AS code, birth, death, day,
         DATE AS written_date, hash(VALUE) AS written_value, finding, number, unit,
-        CASE WHEN (CODE, VALUE) IN (FROM common_text) AND kind = 'text' THEN VALUE END AS text_value""")
-
-
-def count_only(con) -> None:
-    """Count what the report mentions but the rules leave alone."""
-    con.execute("""
-        INSERT INTO counted_only
-        SELECT 'after_death', 'medications', count(*), NULL FROM clean_medications WHERE day > death
-        UNION ALL
-        SELECT 'after_death', 'observations', count(*), NULL FROM clean_observations WHERE day > death
-        UNION ALL
-        SELECT 'encounter_blank', 'observations', count(*), NULL
-        FROM clean_observations WHERE encounter IS NULL
-        UNION ALL
-        SELECT 'same_time_different_value', 'observations', count(*), NULL FROM (
-            FROM clean_observations SELECT 1 GROUP BY patient, written_date, code
-            HAVING count(DISTINCT written_value) > 1)
-        UNION ALL
-        SELECT 'drug_not_listed', 'medications', count(*), list_sort(list(DISTINCT code))
-        FROM clean_medications WHERE len(generics) = 0
-        UNION ALL
-        SELECT item, 'observations', count(code),
-               list_sort(list(DISTINCT code) FILTER (code IS NOT NULL))
-        FROM (VALUES ('unit_respelled'), ('unit_not_checked')) items(item)
-        LEFT JOIN clean_observations ON finding = item GROUP BY item""")
+        CASE WHEN kind = 'text' THEN category END AS text_value""")

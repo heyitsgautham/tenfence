@@ -14,6 +14,9 @@ QUESTIONS = REPO / "questions"
 KEY = Path(".tenfence/key")
 LEDGER = Path(".tenfence/ledger.db")
 
+# What each kind of code looks like: SNOMED for diagnoses, RxNorm for drugs, LOINC or SNOMED for labs.
+CODE_SHAPES = {"diagnosis": "[0-9]{6,18}", "drug": "[0-9]{1,7}", "lab": "[0-9]{1,7}-[0-9]|[0-9]{6,18}"}
+
 
 class Stop(Exception):
     """Ends the command with a message for the user, so the message must never hold raw data."""

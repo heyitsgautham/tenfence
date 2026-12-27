@@ -1,11 +1,11 @@
 """Reads the four raw files as text and lists the lines that can't be read."""
 
 import csv
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
+import fsspec
 
 from tenfence.settings import Stop
 
@@ -20,7 +20,8 @@ LAYOUT = {
         TOTALCOST REASONCODE REASONDESCRIPTION""".split(),
     "observations": "DATE PATIENT ENCOUNTER CODE DESCRIPTION VALUE UNITS TYPE".split(),
 }
-SPACES = " \t\r\n\v\f\u00a0"  # DuckDB's trim() takes only plain spaces unless we list the others
+# Every kind of space, because DuckDB's trim() takes only the plain one unless we list the others.
+SPACES = "".join(chr(number) for number in range(0x3001) if chr(number).isspace())
 
 
 @dataclass(frozen=True)
@@ -43,25 +44,38 @@ def load(con, folder: Path) -> dict[str, FileCount]:
 
 def load_file(con, path: Path, file: str) -> FileCount:
     header = read_header(path, LAYOUT[file])
+    data = path.read_bytes()
+    source = str(path)
+    if 0 < data.count(b"\r\n") < data.count(b"\n"):
+        # DuckDB can't read a file that mixes Windows and Unix line endings, which happens when
+        # someone adds a row by hand. So it reads a copy with one kind, kept in memory only.
+        data = data.replace(b"\r\n", b"\n")
+        memory = fsspec.filesystem("memory")
+        memory.pipe(f"/{file}.csv", data)
+        con.register_filesystem(memory)
+        source = f"memory:///{file}.csv"
     # Extra columns are read too, because DuckDB finds broken characters only in columns it reads.
     fields = ", ".join(f"{tidy(name)} AS {name}" for name in header)
     types = ", ".join(f"'{name}': 'VARCHAR'" for name in header)
     try:
         con.execute(f"""
             CREATE TABLE text_{file} AS SELECT {fields}
-            FROM read_csv($path, auto_detect=false, header=true, delim=',', quote='"', escape='"',
+            FROM read_csv($source, auto_detect=false, header=true, delim=',', quote='"', escape='"',
                           columns={{{types}}}, store_rejects=true)""",
-            {"path": str(path), "spaces": SPACES})
+            {"source": source, "spaces": SPACES})
     except duckdb.InvalidInputException:
-        raise Stop(f"{path.name} can't be read as a CSV file. "
-                   "Check that every line has the same kind of line ending.")
+        raise Stop(f"{path.name} can't be read as a CSV file. Check how its lines end.")
+    finally:
+        if source.startswith("memory:"):
+            memory.rm(f"/{file}.csv")
+            con.unregister_filesystem("memory")
     # DuckDB keeps the file's order and numbers a table's rows from 0 in rowid.
     con.execute(f"CREATE VIEW raw_{file} AS SELECT rowid + 1 AS row, * FROM text_{file}")
     bad = con.execute("SELECT DISTINCT line_byte_position, error_type = 'UNQUOTED VALUE' "
                       "FROM reject_errors ORDER BY ALL").fetchall()
     # These two tables hold whole raw lines.
     con.execute("DROP TABLE reject_errors; DROP TABLE reject_scans")
-    lines = line_numbers(path, [position for position, _ in bad])
+    lines = line_numbers(data, [position for position, _ in bad])
     for line, (_, broken_quote) in zip(lines, bad):
         if broken_quote:
             # After a broken quote nobody can tell where the next row starts.
@@ -89,20 +103,20 @@ def read_header(path: Path, expected: list[str]) -> list[str]:
 
 def tidy(column: str) -> str:
     """Return SQL that trims a column and turns an empty text into NULL."""
-    text = f"nullif(trim({column}, $spaces), '')"
+    # Trimming every kind of space is slow, so do it only when a text starts or ends with a
+    # character other than a letter, digit or sign.
+    text = (f"nullif(CASE WHEN regexp_matches({column}, '^[^!-~]|[^!-~]$') "
+            f"THEN trim({column}, $spaces) ELSE {column} END, '')")
     if column in ("VALUE", "UNITS"):
         text = f"CASE WHEN lower({text}) <> 'null' THEN {text} END"
     return text
 
 
-def line_numbers(path: Path, positions: list[int]) -> list[int]:
+def line_numbers(data: bytes, positions: list[int]) -> list[int]:
     """Turn sorted byte positions into line numbers.
 
     DuckDB's own line number counts records, so it is wrong after a quoted line break.
     """
-    if not positions:
-        return []
-    data = path.read_bytes()
     line_end = b"\n" if b"\n" in data else b"\r"
     lines, line, counted = [], 1, 0
     for position in positions:
@@ -114,14 +128,3 @@ def line_numbers(path: Path, positions: list[int]) -> list[int]:
         lines.append(line)
     return lines
 
-
-def make_table(con, name: str, columns: dict[str, str], rows: list[tuple]) -> None:
-    """Make a table from Python rows.
-
-    The rows travel as one JSON text, because DuckDB takes 13 seconds to convert 40,000 of them
-    one value at a time.
-    """
-    shape = json.dumps([columns])
-    con.execute(f"CREATE TABLE {name} AS SELECT item.* FROM "
-                f"(SELECT unnest(from_json($rows, '{shape}')) AS item)",
-                {"rows": json.dumps([dict(zip(columns, row, strict=True)) for row in rows])})

@@ -1,15 +1,26 @@
 """The commands, the settings, the store's tables and the safe error handler."""
 
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
 import duckdb
 import pytest
 from conftest import AS_OF
+from test_clean import DRUG, RESULT
+from test_load import PATIENT, write_raw
 
 from tenfence import build as building
 from tenfence import cli
 from tenfence.build import build
-from tenfence.ledger import Reply
+from tenfence.ledger import Reply, ask
 from tenfence.settings import Settings, Stop, load_settings
 from tenfence.store import TABLES, open_store
+
+
+RUN = "import sys; from tenfence import cli; sys.exit(cli.main(['run', '--data', sys.argv[1]]))"
 
 
 def test_every_command_has_help(capsys):
@@ -24,7 +35,7 @@ def test_every_command_has_help(capsys):
     ["run"],
     ["run", "--data", "x", "--as-of", "27/12/2026"],
     ["ask", "q.toml", "--study", "a b"],
-    ["sample", "x", "--patients", "0"],
+    ["run", "--data", "x", "--as-of", "2026-02-30"],
 ])
 def test_bad_options_exit_2(command):
     with pytest.raises(SystemExit) as stopped:
@@ -32,9 +43,9 @@ def test_bad_options_exit_2(command):
     assert stopped.value.code == 2
 
 
-def test_attack_on_another_store_needs_both_options(capsys):
-    assert cli.main(["attack", "--store", "out"]) == 2
-    assert cli.main(["attack", "--synthetic"]) == 2
+def test_only_the_demo_attacks_another_store(capsys):
+    assert cli.main(["serve", "--synthetic-store", "out"]) == 2
+    assert "needs --demo" in capsys.readouterr().err
 
 
 def test_sample_never_writes_into_a_folder_with_files(tmp_path):
@@ -125,13 +136,97 @@ def test_run_prints_the_balance_and_writes_the_reply(edge_folder, tmp_path, monk
     assert cli.main([*command, "--no-shift"]) == 0  # the same data and answer, so the study goes on
 
 
-def test_other_data_gets_another_dataset_id(edge_folder, tmp_path):
+def test_other_data_or_another_limit_gets_another_dataset_id(edge_folder, tmp_path):
     for name in ("patients", "conditions"):
         (tmp_path / f"{name}.csv").write_bytes((edge_folder / f"{name}.csv").read_bytes())
     files = ("patients", "conditions")
-    same = building.dataset_id(edge_folder, files, b"k")
-    assert building.dataset_id(tmp_path, files, b"k") == same
+    same = building.dataset_id(edge_folder, files, b"k", 10)
+    assert building.dataset_id(tmp_path, files, b"k", 10) == same
+    assert building.dataset_id(tmp_path, files, b"k", 20) != same
     with open(tmp_path / "conditions.csv", "a") as file:
         file.write("\n")
-    assert building.dataset_id(tmp_path, files, b"k") != same
-    assert building.dataset_id(edge_folder, files, b"other") != same
+    assert building.dataset_id(tmp_path, files, b"k", 10) != same
+    assert building.dataset_id(edge_folder, files, b"other", 10) != same
+
+
+def test_a_higher_limit_starts_a_new_ledger(edge_folder, tmp_path, research_question):
+    statuses = []
+    for limit in (10, 20):
+        settings = Settings(limit, 15, 40)
+        build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
+        with open_store(tmp_path / "out", settings) as con:
+            reply = ask(research_question, con, "main", tmp_path / "ledger.db", settings)
+            statuses.append(reply.status)
+    assert statuses == ["answered", "refused"]  # and not the old answer of 14 again
+
+
+def test_a_failed_swap_puts_the_old_store_back(tmp_path, monkeypatch):
+    out, new = tmp_path / "out", tmp_path / "temporary" / "new"
+    out.mkdir()
+    (out / "report.md").write_text("old")
+    new.mkdir(parents=True)
+    rename = Path.rename
+
+    def fail_on_new(self, target):
+        if self == new:
+            raise OSError
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail_on_new)
+    with pytest.raises(Stop, match="Can't replace"):
+        building.swap(new, out)
+    assert (out / "report.md").read_text() == "old"
+
+
+def test_a_new_run_deletes_what_a_killed_run_left(edge_folder, tmp_path, settings):
+    (tmp_path / ".out-tenfence-abc" / "new").mkdir(parents=True)
+    (tmp_path / ".out-notes").mkdir()  # not ours
+    build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
+    assert sorted(file.name for file in tmp_path.iterdir()) == [".out-notes", "key", "out"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no such permissions or signals")
+def test_only_the_owner_can_read_our_files(edge_folder, tmp_path):
+    subprocess.run([sys.executable, "-c", RUN, str(edge_folder)], cwd=tmp_path, check=True,
+                   capture_output=True)
+    for path in [tmp_path / "out", tmp_path / ".tenfence", *(tmp_path / "out").iterdir(),
+                 *(tmp_path / ".tenfence").iterdir()]:
+        assert path.stat().st_mode & 0o077 == 0, path.name
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no such permissions or signals")
+def test_a_stopped_run_leaves_no_files(edge_folder, tmp_path):
+    slow = ("import time; from tenfence import build; "
+            "build.clean = lambda *_: (print('ready', flush=True), time.sleep(60)); ")
+    running = subprocess.Popen([sys.executable, "-c", slow + RUN, str(edge_folder)], cwd=tmp_path,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert running.stdout.readline() == "ready\n"
+    running.send_signal(signal.SIGTERM)
+    _, error = running.communicate(timeout=30)
+    assert (running.returncode, error) == (2, "Stopped.\n")
+    assert [file.name for file in tmp_path.iterdir()] == [".tenfence"]
+
+
+def test_run_says_when_a_drug_is_not_listed(tmp_path, monkeypatch, capsys):
+    data = tmp_path / "data"
+    data.mkdir()
+    write_raw(data, patients=[PATIENT], medications=[DRUG | {"DESCRIPTION": "Ann Smith", "CODE": "7654321"}],
+              observations=[RESULT | {"CODE": "76543-2"}])
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["run", "--data", str(data)]) == 3
+    assert "1 prescriptions have a drug that isn't in rules/drugs.csv" in capsys.readouterr().out
+    # The report counts codes it doesn't know and never prints them.
+    report = (tmp_path / "out" / "report.md").read_text("utf-8")
+    assert "| `drug_not_listed` | medications | 1 | 1 |" in report
+    assert "| observations | `unit_not_checked` | withheld | 1 |" in report
+    assert "7654321" not in report and "76543-2" not in report
+
+
+def test_the_report_counts_what_the_log_lists(edge_store):
+    report = (edge_store / "report.md").read_text("utf-8")
+    log = (edge_store / "row_log.csv").read_text("utf-8")
+    for rule in ("repeated_row", "date_impossible", "value_out_of_range", "unit_converted"):
+        assert log.count(rule) > 0
+        assert f"| observations | `{rule}` |" in report
+        counts = [int(line.split(" | ")[3]) for line in report.splitlines() if f"| `{rule}` |" in line]
+        assert sum(counts) == log.count(rule)

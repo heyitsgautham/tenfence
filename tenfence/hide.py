@@ -5,12 +5,13 @@ import os
 import secrets
 from pathlib import Path
 
-from tenfence.load import make_table
-from tenfence.settings import Settings, Stop, rule_rows
-from tenfence.store import create_tables
+from tenfence.question import ETHNICITIES, RACES
+from tenfence.settings import Settings, Stop
+from tenfence.store import create_tables, make_table
 
 PREFIXES = {"patient": "P", "name": "N", "address": "A", "ssn": "S", "drivers": "D",
             "passport": "T", "encounter": "E", "payer": "Y"}
+MARITAL = ("d", "m", "s", "w")  # divorced, married, single, widowed
 
 
 def read_key(path: Path) -> bytes:
@@ -31,9 +32,13 @@ def read_key(path: Path) -> bytes:
     return key
 
 
-def made_up_id(key: bytes, kind: str, raw: str) -> str:
-    """Return the made-up ID for one raw ID, such as P-1f2e... for kind "patient"."""
-    code = hmac.new(key, f"{kind}|{raw}".encode(), "sha256").hexdigest()
+def made_up_id(key: bytes, kind: str, raw: str, shift: bool = True) -> str:
+    """Return the made-up ID for one raw ID, such as P-1f2e... for kind "patient".
+
+    A store with true dates gets other IDs, so nobody can join it to the shifted one and see the shift.
+    """
+    text = f"{kind}|{raw}" if shift else f"{kind}|{raw}|true dates"
+    code = hmac.new(key, text.encode(), "sha256").hexdigest()
     return f"{PREFIXES[kind]}-{code[:16]}"
 
 
@@ -54,22 +59,22 @@ def hide(
             least(90, year(day) - year(birth)
                 - CASE WHEN (month(day), day(day)) < (month(birth), day(birth)) THEN 1 ELSE 0 END)
             END""")
-    make_ids(con, key)
+    make_ids(con, key, shift)
     create_tables(con, "truth")
     fill_truth(con)
-    for column in ("race", "ethnicity", "marital"):
-        merge_rare(con, column, settings.min_count)
+    for column, known in (("race", RACES), ("ethnicity", ETHNICITIES), ("marital", MARITAL)):
+        merge_rare(con, column, known, settings.min_count)
     write_store(con, dataset_id, shift, settings, store_path)
 
 
-def make_ids(con, key: bytes) -> None:
+def make_ids(con, key: bytes, shift: bool) -> None:
     """Make hidden_patients, hidden_encounters and hidden_payers, which map raw IDs to made-up ones."""
     patients = [raw for (raw,) in con.execute("SELECT patient FROM clean_patients").fetchall()]
     # Every ID of a patient hashes the patient's raw ID, so nobody can test a guessed SSN.
     kinds = ("patient", "name", "address", "ssn", "drivers", "passport")
     make_table(con, "hidden_patients",
                {"raw": "TEXT", **{f"{kind}_id": "TEXT" for kind in kinds}, "days": "INTEGER"},
-               [(raw, *(made_up_id(key, kind, raw) for kind in kinds), shift_days(key, raw))
+               [(raw, *(made_up_id(key, kind, raw, shift) for kind in kinds), shift_days(key, raw))
                 for raw in patients])
     encounters = con.execute("""
         SELECT encounter FROM clean_conditions UNION SELECT encounter FROM clean_medications
@@ -77,12 +82,7 @@ def make_ids(con, key: bytes) -> None:
     payers = con.execute("SELECT DISTINCT payer FROM clean_medications").fetchall()
     for kind, found in (("encounter", encounters), ("payer", payers)):
         make_table(con, f"hidden_{kind}s", {"raw": "TEXT", f"{kind}_id": "TEXT"},
-                   [(raw, made_up_id(key, kind, raw)) for (raw,) in found if raw is not None])
-    for kind in PREFIXES:
-        table = f"hidden_{kind}s" if kind in ("encounter", "payer") else "hidden_patients"
-        rows, ids = con.execute(f"SELECT count(*), count(DISTINCT {kind}_id) FROM {table}").fetchone()
-        if rows != ids:
-            raise Stop(f"Two {kind} records got the same made-up ID. Delete the key and run again.")
+                   [(raw, made_up_id(key, kind, raw, shift)) for (raw,) in found if raw is not None])
 
 
 def fill_truth(con) -> None:
@@ -103,7 +103,7 @@ def fill_truth(con) -> None:
 
         INSERT INTO truth.medications
         SELECT patient_id, encounter_id, payer_id, code, generics, day, stop_day, age_on(birth, day),
-               dispenses, reason_code
+               reason_code
         FROM clean_medications JOIN hidden_patients h ON h.raw = patient
         LEFT JOIN hidden_encounters e ON e.raw = encounter
         LEFT JOIN hidden_payers y ON y.raw = payer;
@@ -114,8 +114,10 @@ def fill_truth(con) -> None:
         LEFT JOIN hidden_encounters e ON e.raw = encounter""")
 
 
-def merge_rare(con, column: str, min_count: int) -> None:
-    """Turn values that too few patients share into "other", and blank "other" if it stays small."""
+def merge_rare(con, column: str, known: tuple[str, ...], min_count: int) -> None:
+    """Turn unknown and rare values into "other", and blank "other" if it stays small."""
+    # Without the list of known values, a name typed for many patients would stay.
+    con.execute(f"UPDATE truth.patients SET {column} = 'other' WHERE {column} NOT IN {known}")
     rare = f"SELECT {column} FROM truth.patients GROUP BY {column} HAVING count(*) < {min_count}"
     con.execute(f"UPDATE truth.patients SET {column} = 'other' WHERE {column} IN ({rare})")
     con.execute(f"UPDATE truth.patients SET {column} = NULL "
@@ -137,12 +139,6 @@ def write_store(con, dataset_id: str, shift: bool, settings: Settings, path: Pat
         con.execute(f"""
             INSERT INTO store.{table} SELECT t.* REPLACE ({shifted})
             FROM truth.{table} t JOIN hidden_patients USING (patient_id) ORDER BY {order}""")
-    names = {("diagnosis", row["code"], row["name"]) for row in rule_rows("diagnoses.csv")}
-    names |= {("lab", row["code"], row["name"]) for row in rule_rows("units.csv")}
-    names |= {("drug", name, name) for row in rule_rows("drugs.csv")
-              for name in row["generic"].split("|")}
-    make_table(con, "names", {"system": "TEXT", "code": "TEXT", "name": "TEXT"}, sorted(names))
-    con.execute("INSERT INTO store.codes FROM names")
     con.execute("INSERT INTO store.build_info VALUES (?, ?, ?)",
                 [dataset_id, shift, settings.min_count])
     con.execute("DETACH store")

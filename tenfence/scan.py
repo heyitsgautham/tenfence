@@ -1,20 +1,47 @@
-"""Searches everything we publish for raw identifiers."""
+"""Checks that nothing we publish holds a raw identifier.
 
+In the store, every text cell must be a made-up ID, a code, or a word from a shipped list.
+So a name, a birth date or any other raw text fails without a search for it.
+"""
+
+import re
 from pathlib import Path
 
+from tenfence.hide import MARITAL, PREFIXES
+from tenfence.question import ETHNICITIES, RACES
+from tenfence.settings import CODE_SHAPES, rule_rows
+
+UNITS = {row["unit"] for row in rule_rows("units.csv")}
+OTHER_LABS = "|".join({row["code"] for row in rule_rows("units.csv") if row["code"].isalpha()})
+MADE_UP = {kind: f"{prefix}-[0-9a-f]{{16}}" for kind, prefix in PREFIXES.items()}
+
+# For each column, the pattern or the list that its text must match, or None for dates and numbers.
 # A new column can't reach the store until someone adds it here.
 ALLOWED = {
-    "patients": "patient_id name_id address_id ssn_id drivers_id passport_id sex race ethnicity "
-                "marital death_date",
-    "conditions": "patient_id encounter_id code start_date stop_date age_at_start",
-    "medications": "patient_id encounter_id payer_id code generics start_date stop_date "
-                   "age_at_start dispenses reason_code",
-    "observations": "patient_id encounter_id code date age value unit text_value",
-    "codes": "system code name",
-    "build_info": "dataset_id dates_shifted min_count",
+    "patients": {
+        **{f"{kind}_id": MADE_UP[kind]
+           for kind in ("patient", "name", "address", "ssn", "drivers", "passport")},
+        "sex": {"F", "M"}, "race": {*RACES, "other"}, "ethnicity": {*ETHNICITIES, "other"},
+        "marital": {*MARITAL, "other"}, "death_date": None,
+    },
+    "conditions": {
+        "patient_id": MADE_UP["patient"], "encounter_id": MADE_UP["encounter"],
+        "code": CODE_SHAPES["diagnosis"], "start_date": None, "stop_date": None, "age_at_start": None,
+    },
+    "medications": {
+        "patient_id": MADE_UP["patient"], "encounter_id": MADE_UP["encounter"],
+        "payer_id": MADE_UP["payer"], "code": CODE_SHAPES["drug"],
+        "generics": {name for row in rule_rows("drugs.csv") for name in row["generic"].split("|")},
+        "start_date": None, "stop_date": None, "age_at_start": None,
+        "reason_code": CODE_SHAPES["diagnosis"],
+    },
+    "observations": {
+        "patient_id": MADE_UP["patient"], "encounter_id": MADE_UP["encounter"],
+        "code": f"{CODE_SHAPES['lab']}|{OTHER_LABS}", "date": None, "age": None, "value": None,
+        "unit": UNITS, "text_value": {row["value"] for row in rule_rows("texts.csv")},
+    },
+    "build_info": {"dataset_id": "[0-9a-f]{64}", "dates_shifted": None, "min_count": None},
 }
-# Short closed lists, where a surname such as Black would match by chance.
-CLOSED_LISTS = {"sex", "race", "ethnicity", "marital"}
 
 
 def scan(con, store_path: Path, text_files: list[Path]) -> list[str]:
@@ -22,60 +49,50 @@ def scan(con, store_path: Path, text_files: list[Path]) -> list[str]:
 
     It reads cells and not the file's bytes, because DuckDB compresses text.
     """
-    collect_identifiers(con)
+    identifiers = raw_identifiers(con)
     con.execute("ATTACH '{}' AS store (READ_ONLY)".format(str(store_path).replace("'", "''")))
-    places = scan_store(con)
+    columns = con.execute("SELECT table_name, column_name, data_type FROM duckdb_columns() "
+                          "WHERE database_name = 'store'").fetchall()
+    places = []
+    for table, column, kind in columns:
+        if column not in ALLOWED.get(table, {}):
+            places.append(f"{table}.{column}, which is not an allowed column")
+        elif kind.startswith("VARCHAR"):
+            cell = f"unnest({column})" if kind == "VARCHAR[]" else column
+            cells = con.execute(f"SELECT DISTINCT {cell} FROM store.{table}").fetchall()
+            if not all(cell is None or fits(cell, ALLOWED[table][column]) and cell not in identifiers
+                       for (cell,) in cells):
+                places.append(f"{table}.{column}")
     con.execute("DETACH store")
-    identifiers = [text for (text,) in con.execute("SELECT DISTINCT text FROM identifiers").fetchall()]
     return places + [path.name for path in text_files if holds_any(path, identifiers)]
 
 
-def collect_identifiers(con) -> None:
-    """Make the table identifiers from the raw rows, including the rows we rejected."""
-    con.execute("""
-        CREATE TABLE identifiers AS SELECT DISTINCT kind, lower(text) AS text FROM (
-            SELECT unnest([
-                {kind: 'id', text: Id}, {kind: 'ssn', text: SSN}, {kind: 'drivers', text: DRIVERS},
-                {kind: 'passport', text: PASSPORT}, {kind: 'address', text: ADDRESS},
-                {kind: 'full name', text: FIRST || ' ' || LAST}, {kind: 'surname', text: LAST},
-                {kind: 'maiden name', text: MAIDEN}, {kind: 'place', text: LAT},
-                {kind: 'place', text: LON}, {kind: 'expenses', text: HEALTHCARE_EXPENSES}
-            ], recursive := true) FROM raw_patients
-            UNION ALL SELECT 'id', PATIENT FROM raw_conditions
-            UNION ALL SELECT 'id', PATIENT FROM raw_medications
-            UNION ALL SELECT 'id', PATIENT FROM raw_observations
-            UNION ALL SELECT 'id', ENCOUNTER FROM raw_conditions
-            UNION ALL SELECT 'id', ENCOUNTER FROM raw_medications
-            UNION ALL SELECT 'id', ENCOUNTER FROM raw_observations
-            UNION ALL SELECT 'id', PAYER FROM raw_medications)
+def fits(cell: str, allowed: str | set | None) -> bool:
+    if isinstance(allowed, set):
+        return cell in allowed
+    return allowed is not None and re.fullmatch(allowed, cell) is not None
+
+
+def raw_identifiers(con) -> set[str]:
+    """Collect identifiers from all raw rows, including the ones we rejected, in lower case."""
+    found = con.execute("""
+        WITH numbers AS (SELECT unnest([SSN, DRIVERS, PASSPORT]) AS number FROM raw_patients)
+        SELECT lower(text) FROM (
+            SELECT number AS text FROM numbers
+            UNION SELECT regexp_replace(number, '[^0-9A-Za-z]', '', 'g') FROM numbers
+            UNION SELECT regexp_replace(number, '[^0-9]', '', 'g') FROM numbers
+            UNION SELECT unnest([Id, BIRTHDATE, ADDRESS, FIRST || ' ' || LAST, LAST || ', ' || FIRST,
+                                 LAT, LON, HEALTHCARE_EXPENSES]) FROM raw_patients
+            UNION SELECT unnest([PATIENT, ENCOUNTER]) FROM raw_conditions
+            UNION SELECT unnest([PATIENT, ENCOUNTER, PAYER]) FROM raw_medications
+            UNION SELECT unnest([PATIENT, ENCOUNTER]) FROM raw_observations)
         -- A short plain number can equal a lab code or a row position by chance.
-        WHERE text IS NOT NULL AND NOT regexp_full_match(text, '[0-9]{1,8}')""")
+        WHERE text IS NOT NULL AND NOT regexp_full_match(text, '[0-9]{1,7}')
+          AND text NOT IN (FROM shipped_codes)""").fetchall()
+    return {text for (text,) in found}
 
 
-def scan_store(con) -> list[str]:
-    places = []
-    columns = con.execute("SELECT table_name, column_name, data_type FROM duckdb_columns() "
-                          "WHERE database_name = 'store'").fetchall()
-    for table, column, kind in columns:
-        place = f"{table}.{column}"
-        if column not in ALLOWED.get(table, "").split():
-            places.append(f"{place}, which is not an allowed column")
-        if not kind.startswith("VARCHAR") or column in CLOSED_LISTS:
-            continue
-        cell = f"unnest({column})" if kind == "VARCHAR[]" else column
-        match = "cell = text"
-        if column == "text_value":
-            # Skip lone surnames inside a longer text, because a surname can be an ordinary word.
-            match += (" OR kind IN ('ssn', 'drivers', 'passport', 'address', 'full name')"
-                      " AND contains(cell, text)")
-        if con.execute(f"""
-                SELECT count(*) FROM (SELECT DISTINCT lower({cell}) AS cell FROM store.{table})
-                JOIN identifiers ON {match}""").fetchone()[0]:
-            places.append(place)
-    return places
-
-
-def holds_any(path: Path, identifiers: list[str]) -> bool:
+def holds_any(path: Path, identifiers: set[str]) -> bool:
     """Return whether a text file holds an identifier of 6 characters or more."""
     text = path.read_text("utf-8").lower()
     # Searching a big log for 100,000 identifiers is slow, so first drop the ones whose first 6

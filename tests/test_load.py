@@ -3,6 +3,7 @@
 import csv
 
 import duckdb
+import fsspec
 import pytest
 
 from tenfence.load import LAYOUT, load
@@ -49,7 +50,7 @@ def test_headers_match_in_any_order_and_spelling(tmp_path):
     (b"code," + HEADER + b"1," + ROW, "two columns with the same name"),
     (HEADER + ROW + b'2015-03-10,,"p1"x,e1,1,Secret\n' + ROW, "broken quote on line 3"),
     (HEADER + ROW + b'2015-03-10,,"p1,e1,1,Secret\n' + ROW, "broken quote on line 3"),
-    (HEADER + ROW + ROW.replace(b"\n", b"\r\n"), "the same kind of line ending"),
+    (HEADER + ROW.replace(b"\n", b"\r") + ROW, "Check how its lines end"),
 ])
 def test_a_file_we_cannot_trust_stops_the_run(content, message, tmp_path):
     with pytest.raises(Stop, match=message) as stopped:
@@ -82,6 +83,17 @@ def test_bad_lines_keep_their_real_line_numbers(tmp_path):
     assert con.execute("SELECT row FROM raw_conditions").fetchall() == [(1,), (2,), (3,)]
 
 
+def test_a_file_that_mixes_line_endings_loads(tmp_path):
+    # Python's csv.writer ends lines like Windows, so a row added that way mixes the two kinds.
+    content = HEADER + ROW + ROW.replace(b"\n", b"\r\n") + b"short\n" + ROW
+    con, count = load_conditions(tmp_path, content)
+    assert (count.rows, count.unreadable) == (3, [4])
+    assert con.execute("SELECT DISTINCT DESCRIPTION FROM raw_conditions").fetchall() == [("Diabetes",)]
+    assert fsspec.filesystem("memory").find("/") == []  # the copy is gone
+    with pytest.raises(Stop, match="broken quote on line 5"):
+        load_conditions(tmp_path, content[:-len(ROW)] + b'2015-03-10,,"p1"x,e1,1,a\r\n')
+
+
 def test_broken_characters_in_an_extra_column(tmp_path):
     content = HEADER.replace(b"\n", b",NOTE\n") + ROW.replace(b"\n", b",\xff\n")
     _, count = load_conditions(tmp_path, content)
@@ -90,7 +102,7 @@ def test_broken_characters_in_an_extra_column(tmp_path):
 
 def test_the_word_null_is_blank_only_in_value_and_units(tmp_path):
     folder = write_raw(tmp_path, observations=[
-        {"VALUE": "null", "UNITS": " NULL ", "DESCRIPTION": "null", "TYPE": "\u00a0text "}])
+        {"VALUE": "null", "UNITS": " NULL ", "DESCRIPTION": "null", "TYPE": "\u2003\u00a0text "}])
     con = duckdb.connect()
     load(con, folder)
     row = con.execute("SELECT VALUE, UNITS, DESCRIPTION, TYPE FROM raw_observations").fetchone()

@@ -19,9 +19,9 @@ KEY = b"k" * 32
 
 def hidden(folder, min_count=1, shift=True, **rows):
     """Build a store from a small raw folder, and return the raw connection and the store's path."""
-    con, _ = cleaned(folder, min_count, **rows)
+    con, _ = cleaned(folder, **rows)
     path = folder / STORE_FILE
-    hide(con, KEY, "test", shift, Settings(min_count, 15, 40), path)
+    hide(con, KEY, "0" * 64, shift, Settings(min_count, 15, 40), path)
     return con, path
 
 
@@ -37,6 +37,8 @@ def test_ids_are_stable_and_keyed():
     ids = {made_up_id(KEY, kind, "p1") for kind in PREFIXES}
     assert len({one[2:] for one in ids}) == len(PREFIXES)  # differ in more than the prefix
     assert all(len(one) == 18 for one in ids)
+    # A store with true dates can't be joined to the shifted one.
+    assert made_up_id(KEY, "patient", "p1", shift=False) not in ids
 
 
 def test_the_key_is_made_once_and_stays_private(tmp_path):
@@ -77,18 +79,22 @@ def test_ages_come_from_true_dates(birth, day, age, tmp_path):
 
 def test_one_patient_has_one_shift_in_all_files(tmp_path):
     rows = {"patients": [PATIENT | {"DEATHDATE": "2020-01-01"}],
-            "conditions": [CONDITION | {"STOP": "2015-03-12"}], "medications": [DRUG],
+            "conditions": [CONDITION | {"STOP": "2015-03-12"}],
+            "medications": [DRUG | {"STOP": "2015-04-10"}],
             "observations": [RESULT]}
-    dates = """SELECT death_date, c.start_date, c.stop_date, m.start_date, o.date
+    dates = """SELECT death_date, c.start_date, c.stop_date, m.start_date, o.date, m.stop_date
                FROM patients, conditions c, medications m, observations o"""
-    true = (date(2020, 1, 1), date(2015, 3, 10), date(2015, 3, 12), date(2015, 3, 10), date(2015, 6, 1))
+    true = (date(2020, 1, 1), date(2015, 3, 10), date(2015, 3, 12), date(2015, 3, 10),
+            date(2015, 6, 1), date(2015, 4, 10))
     con, path = hidden(tmp_path, **rows)
     [shifted] = select(path, dates)
     assert {(old - new).days for old, new in zip(true, shifted)} == {shift_days(KEY, "p1")}
     assert 1 <= shift_days(KEY, "p1") <= 365
 
     (tmp_path / "plain").mkdir()
+    shifted_id = select(path, "SELECT patient_id FROM patients")
     _, path = hidden(tmp_path / "plain", shift=False, **rows)
+    assert select(path, "SELECT patient_id FROM patients") != shifted_id
     assert select(path, dates) == [true]
     assert select(path, "SELECT dates_shifted FROM build_info") == [(False,)]
 
@@ -109,23 +115,44 @@ def test_small_groups_become_other_or_blank(tmp_path):
         ("F", 3), ("M", 1), (None, 2)]
 
 
-def test_rare_text_is_blanked_and_common_text_stays(tmp_path):
-    people = [PATIENT | {"Id": f"p{number}"} for number in range(3)]
-    results = [TEXT | {"PATIENT": f"p{number}"} for number in range(3)]
-    # The same patient three times is still one patient.
-    results += [TEXT | {"VALUE": "Ann Smith", "PATIENT": "p1", "DATE": f"2015-06-0{day}"}
-                for day in range(1, 4)]
-    _, path = hidden(tmp_path, min_count=3, patients=people, observations=results)
-    assert select(path, "SELECT text_value, count(*) FROM observations GROUP BY ALL ORDER BY ALL") == [
-        ("Never smoker", 3), (None, 3)]
+def test_a_name_typed_as_race_never_stays(tmp_path):
+    people = [PATIENT | {"Id": f"p{number}", "RACE": "Ann Smith", "ETHNICITY": "Ann Smith",
+                         "MARITAL": "Ann Smith"} for number in range(12)]
+    _, path = hidden(tmp_path, min_count=10, patients=people)
+    assert select(path, "SELECT DISTINCT race, ethnicity, marital FROM patients") == [("other",) * 3]
+
+
+def test_every_column_reaches_the_store(tmp_path):
+    con, path = hidden(tmp_path, shift=False,
+        patients=[PATIENT | {"ADDRESS": "a", "DRIVERS": "d", "PASSPORT": "t", "GENDER": "F", "RACE": "white",
+                             "ETHNICITY": "hispanic", "MARITAL": "M", "DEATHDATE": "2020-01-01"}],
+        conditions=[CONDITION | {"STOP": "2015-03-12"}],
+        medications=[DRUG | {"ENCOUNTER": "E1", "STOP": "2015-04-10",
+                             "REASONCODE": "44054006"}],
+        observations=[RESULT | {"ENCOUNTER": "e2"}])
+    patient, name, address, ssn, drivers, passport, first, second, payer = (
+        made_up_id(KEY, kind, raw, shift=False) for kind, raw in [
+            *((kind, "p1") for kind in ("patient", "name", "address", "ssn", "drivers", "passport")),
+            ("encounter", "e1"), ("encounter", "e2"), ("payer", "y1")])
+    assert select(path, "FROM patients") == [
+        (patient, name, address, ssn, drivers, passport, "F", "white", "hispanic", "m", date(2020, 1, 1))]
+    assert select(path, "FROM conditions") == [
+        (patient, first, "44054006", date(2015, 3, 10), date(2015, 3, 12), 34)]
+    assert select(path, "FROM medications") == [
+        (patient, first, payer, "860975", ["metformin"], date(2015, 3, 10), date(2015, 4, 10), 34,
+         "44054006")]
+    assert select(path, "FROM observations") == [
+        (patient, second, "4548-4", date(2015, 6, 1), 35, 6.5, "%", None)]
+    assert scan(con, path, []) == []
 
 
 def test_the_store_is_in_made_up_order(tmp_path):
     people = [PATIENT | {"Id": f"p{number}"} for number in range(50)]
-    _, path = hidden(tmp_path, patients=people,
-                     conditions=[CONDITION | {"PATIENT": person["Id"]} for person in people])
+    ids = [{"PATIENT": person["Id"]} for person in people]
+    _, path = hidden(tmp_path, patients=people, conditions=[CONDITION | one for one in ids],
+                     medications=[DRUG | one for one in ids], observations=[RESULT | one for one in ids])
     raw_order = [made_up_id(KEY, "patient", person["Id"]) for person in people]
-    for table in ("patients", "conditions"):
+    for table in ("patients", "conditions", "medications", "observations"):
         stored = [one for (one,) in select(path, f"SELECT patient_id FROM {table}")]
         assert stored == sorted(raw_order) != raw_order
 
@@ -154,11 +181,14 @@ def test_a_clean_store_passes(tmp_path):
 @pytest.mark.parametrize("table, column, planted", [
     ("patients", "address_id", "1 OAK Street"),
     ("patients", "name_id", "Jones"),
+    ("patients", "race", "1980-05-01"),
     ("conditions", "encounter_id", "e1"),
-    ("medications", "generics", ["metformin", "Smith"]),
+    ("conditions", "code", "999112222"),
+    ("medications", "generics", ["metformin", "Ann"]),
+    ("medications", "reason_code", "999112222"),
     ("observations", "unit", "42.123456"),
-    ("observations", "text_value", "seen at 1 oak street today"),
-    ("observations", "text_value", "ssn 999-11-2222"),
+    ("observations", "code", "Smith, Ann"),
+    ("observations", "text_value", "Smith by trade"),
 ])
 def test_the_scan_finds_a_planted_value(table, column, planted, tmp_path):
     con, path = hidden(tmp_path, patients=[ADDRESS], conditions=[CONDITION], medications=[DRUG],
@@ -168,19 +198,33 @@ def test_the_scan_finds_a_planted_value(table, column, planted, tmp_path):
     assert scan(con, path, []) == [f"{table}.{column}"]
 
 
-def test_a_lone_surname_inside_a_text_is_an_ordinary_word(tmp_path):
-    con, path = hidden(tmp_path, patients=[ADDRESS], observations=[TEXT | {"VALUE": "a smith by trade"}])
-    assert scan(con, path, []) == []
+@pytest.mark.parametrize("leak", [
+    "Ann SMITH", "smith, ann", "999-11-2222", "999112222", "S9991234", "S999-1234", "X12345678X",
+    "1 oak street", "1980-05-01", "42.123456", "-71.123456", "1234.56", "patient-1", "stranger-1",
+    "encounter-1", "encounter-2", "encounter-3", "payer-1"])
+def test_the_scan_finds_every_kind_of_identifier_in_a_text_file(leak, tmp_path):
+    person = ADDRESS | {"Id": "patient-1", "DRIVERS": "S999-1234", "PASSPORT": "X12345678X",
+                        "LON": "-71.123456", "HEALTHCARE_EXPENSES": "1234.56"}
+    con, path = hidden(tmp_path, patients=[person], conditions=[CONDITION | {"ENCOUNTER": "encounter-1"}],
+                       medications=[DRUG | {"ENCOUNTER": "encounter-2", "PAYER": "payer-1"}],
+                       observations=[RESULT | {"ENCOUNTER": "encounter-3", "PATIENT": "stranger-1"}])
+    bad = tmp_path / "bad.csv"
+    bad.write_text(f"file,position\npatients,{leak}\n")
+    assert scan(con, path, [bad]) == ["bad.csv"]
 
 
-def test_the_scan_finds_a_new_column_and_a_leak_in_a_text_file(tmp_path):
-    con, path = hidden(tmp_path, patients=[ADDRESS])
+def test_an_ordinary_word_as_a_surname_does_not_stop_a_good_run(tmp_path):
+    con, path = hidden(tmp_path, patients=[PATIENT | {"LAST": "Spelling", "MAIDEN": "Stroke"}])
+    report = tmp_path / "report.md"
+    report.write_text("another spelling, such as stroke")
+    assert scan(con, path, [report]) == []
+
+
+def test_the_scan_finds_a_new_column(tmp_path):
+    con, path = hidden(tmp_path)
     with duckdb.connect(path) as store:
         store.execute("ALTER TABLE patients ADD COLUMN city TEXT")
-    good, bad = tmp_path / "good.md", tmp_path / "bad.csv"
-    good.write_text("Ann and p1 are too short to search for.")
-    bad.write_text("file,position\npatients,Ann SMITH\n")
-    assert scan(con, path, [good, bad]) == ["patients.city, which is not an allowed column", "bad.csv"]
+    assert scan(con, path, []) == ["patients.city, which is not an allowed column"]
 
 
 def test_the_allowed_columns_are_the_columns_of_the_store():
@@ -188,5 +232,4 @@ def test_the_allowed_columns_are_the_columns_of_the_store():
         for table, columns in TABLES.items():
             con.execute(f"CREATE TABLE {table} ({columns})")
             names = [row[0] for row in con.execute(f"DESCRIBE {table}").fetchall()]
-            assert names == ALLOWED[table].split()
-
+            assert names == list(ALLOWED[table])

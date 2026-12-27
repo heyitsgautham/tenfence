@@ -4,9 +4,9 @@ from datetime import date
 
 import duckdb
 import pytest
+from edge_people import edge_people
 
 from tenfence.build import build
-from tenfence.madeup import edge_people
 from tenfence.settings import QUESTIONS, Settings, load_settings
 from tenfence.question import read_file
 from tenfence.store import STORE_FILE, create_tables

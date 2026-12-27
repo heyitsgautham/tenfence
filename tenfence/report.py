@@ -3,24 +3,14 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from tenfence.clean import RULES
+from tenfence.clean import COUNTED_ONLY, RULES
 from tenfence.ledger import Reply
-from tenfence.load import FileCount, make_table
+from tenfence.load import FileCount
 from tenfence.settings import Stop
+from tenfence.store import make_table
 
 REPORT_FILE = "report.md"
 LOG_FILE = "row_log.csv"
-
-COUNTED_ONLY = {
-    "after_death": "Dated after the patient's death date.",
-    "encounter_blank": "No encounter ID.",
-    "same_time_different_value": "Groups of rows with the same patient, time and lab but different "
-                                 "values. We can't tell which is right, so we keep them all.",
-    "drug_not_listed": "No word of the drug name is in drugs.csv. Ask for these by their code.",
-    "unit_respelled": "The unit label is another spelling of the standard unit.",
-    "unit_not_checked": "The lab is not in units.csv, so its numbers can't be compared.",
-}
-
 
 @dataclass(frozen=True)
 class Balance:
@@ -79,13 +69,18 @@ def write(
         rules.append(f"| {file} | `unreadable_line` | rejected | {len(count.unreadable):,} "
                      "| The line has the wrong number of columns or broken characters. |")
         rules += [f"| {file} | `{rule.name}` | {rule.action} | {touched.get(file + rule.name, 0):,} "
-                  f"| {rule.why} |" for rule in RULES[file]]
+                  f"| {rule.why} |" for rule in RULES[file] if rule.action != "noted"]
 
-    counted = ["| Item | File | Count | What it means |", "|---|---|---:|---|"]
-    for item, file, rows, codes in con.execute("FROM counted_only ORDER BY item, file").fetchall():
-        shown = f" Codes {', '.join(codes)}." if codes else ""
-        counted.append(f"| `{item}` | {file} | {rows:,} | {COUNTED_ONLY[item]}{shown} |")
-    counted += [f"| `extra_column` | {file} | {count.extra_columns:,} | Columns we don't know and ignore. |"
+    # A code we don't know could be anything, so print how many there are and never the code itself.
+    noted = [(rule.name, file, f"clean_{file} WHERE {rule.when}",
+              f"{rule.why} `{LOG_FILE}` lists the rows.")
+             for file in counts for rule in RULES[file] if rule.action == "noted"]
+    counted = ["| Item | File | Count | Different codes | What it means |", "|---|---|---:|---:|---|"]
+    for item, file, where, why in COUNTED_ONLY + noted:
+        rows, codes = con.execute(f"SELECT count(*), count(DISTINCT code) FROM {where}").fetchone()
+        counted.append(f"| `{item}` | {file} | {rows:,} | {codes:,} | {why} |")
+    counted += [f"| `extra_column` | {file} | {count.extra_columns:,} | | "
+                "Columns we don't know and ignore. |"
                 for file, count in counts.items()]
 
     report.write_text("\n".join([
@@ -95,7 +90,9 @@ def write(
         "## What each rule did", "",
         "The first rule that rejects or removes a row wins, so each row is counted there once.",
         "A kept row can have more than one repair.",
-        f"`{LOG_FILE}` lists every row.", "", *rules, "",
+        f"`{LOG_FILE}` lists every row.",
+        "The limits behind `value_out_of_range`, each with its source, are in `rules/units.csv`.", "",
+        *rules, "",
         "## Counted and left as they are", "", *counted, "",
         "## Checks", "",
         "The leak scan passed, and so did the date shift check if dates were shifted.",

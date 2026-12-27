@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import shutil
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -35,15 +36,18 @@ def build(
     if out.exists() and (not out.is_dir() or {file.name for file in out.iterdir()} - OUR_FILES):
         raise Stop(f"{out} holds other files, so nothing was written. Choose another --out folder.")
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{out.name}-", dir=out.parent) as temporary:
+    prefix = f".{out.name}-tenfence-"
+    for leftover in out.parent.glob(f"{prefix}*"):  # from a run that was killed
+        shutil.rmtree(leftover)
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=out.parent) as temporary:
         new = Path(temporary) / "new"
-        new.mkdir()
+        new.mkdir(mode=0o700)  # only the owner may look inside
         with duckdb.connect() as con:  # in memory, so raw rows never reach the disk
             counts = load(con, data)
             key = read_key(key_path)
-            clean(con, settings, as_of)
+            clean(con, as_of)
             balances = report.balance(con, counts)
-            hide(con, key, dataset_id(data, counts, key), shift, settings, new / STORE_FILE)
+            hide(con, key, dataset_id(data, counts, key, settings.min_count), shift, settings, new / STORE_FILE)
             places = scan(con, new / STORE_FILE, report.write(con, counts, balances, new))
             if places:
                 raise Stop(f"The leak scan found raw identifiers in {', '.join(places)}.")
@@ -53,9 +57,9 @@ def build(
     return balances
 
 
-def dataset_id(data: Path, files, key: bytes) -> str:
-    """Return a keyed hash of the raw files, so other data gets its own ledger."""
-    total = hmac.new(key, digestmod="sha256")
+def dataset_id(data: Path, files, key: bytes, min_count: int) -> str:
+    """Return a keyed hash of the raw files and the limit, so a change in either starts a new ledger."""
+    total = hmac.new(key, str(min_count).encode(), "sha256")
     for file in files:
         with open(data / f"{file}.csv", "rb") as content:
             total.update(hashlib.file_digest(content, "sha256").digest())
