@@ -71,9 +71,12 @@ A study closes after 15 answers or 40 refusals.
 
 ## AI log
 
-AI agents (Claude) drafted plans, then wrote the code, the tests and this page.
-Gautham Krishna chose the problem and approved the plan.
-Other AI agents then tried to break it, and the last round used models from three companies.
+Gautham Krishna led this, with AI agents (Claude) as his builders.
+They drafted the plans and wrote the code, the tests and this page.
+He chose the problem and approved the design.
+He had AI models from three companies judge it, and when he found their instructions too leading, he cut them to a few lines.
+The next round found bugs that every earlier review had missed.
+He also asked for a check against 123 public entries, which exposed an age leak, and he rejected the first version of this page as unreadable.
 
 | What the AI got wrong | What caught it | What we changed |
 |---|---|---|
