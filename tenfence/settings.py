@@ -10,9 +10,8 @@ RULES = PACKAGE / "rules"
 REPO = PACKAGE.parent
 QUESTIONS = REPO / "questions"
 
-# These sit in the folder you run the command from, like out/.
-KEY = Path(".tenfence/key")
-LEDGER = Path(".tenfence/ledger.db")
+# The key and the ledger sit beside the store, so the guard remembers its answers from any folder.
+PRIVATE = ".tenfence"
 
 # What each kind of code looks like: SNOMED for diagnoses, RxNorm for drugs, LOINC or SNOMED for labs.
 CODE_SHAPES = {"diagnosis": "[0-9]{6,18}", "drug": "[0-9]{1,7}", "lab": "[0-9]{1,7}-[0-9]|[0-9]{6,18}"}
@@ -20,6 +19,14 @@ CODE_SHAPES = {"diagnosis": "[0-9]{6,18}", "drug": "[0-9]{1,7}", "lab": "[0-9]{1
 # Years lived in health and years lost. In one visit they add up to about the patient's age, so
 # they would undo our cap at 90.
 AGE_SCORES = ("DALY", "QALY")
+
+
+def key_path(out: Path) -> Path:
+    return out.resolve().parent / PRIVATE / "key"
+
+
+def ledger_path(out: Path) -> Path:
+    return out.resolve().parent / PRIVATE / "ledger.db"
 
 
 class Stop(Exception):

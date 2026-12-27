@@ -78,8 +78,9 @@ def fits(cell: str, allowed: str | set | None) -> bool:
 
 
 def id_numbers(con) -> set[str]:
-    """Return the digits of every patient's ID, SSN, licence and passport, whatever their length."""
-    rows = con.execute("SELECT unnest([Id, SSN, DRIVERS, PASSPORT]) FROM raw_patients").fetchall()
+    """Return the digits of every patient's ID numbers and birth date, whatever their length."""
+    rows = con.execute(
+        "SELECT unnest([Id, SSN, DRIVERS, PASSPORT, left(BIRTHDATE, 10)]) FROM raw_patients").fetchall()
     return {re.sub("[^0-9]", "", text) for (text,) in rows if text}
 
 

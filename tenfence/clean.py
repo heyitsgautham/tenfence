@@ -39,7 +39,7 @@ def code_invalid(kind: str) -> Rule:
     return Rule("code_invalid", "rejected", "CODE",
                 f"({fits}) IS NOT TRUE OR CODE NOT IN (FROM shipped_codes) "
                 "AND replace(CODE, '-', '') IN (FROM id_numbers)",
-                "The code has the wrong shape, or it is the ID number of a patient.")
+                "The code has the wrong shape, or it is the ID number or birth date of a patient.")
 
 
 def date_rules(column: str) -> list[Rule]:
@@ -60,13 +60,13 @@ def date_missing(column: str) -> Rule:
 
 
 STOP_UNUSABLE = Rule("stop_unusable", "repaired", "STOP", "STOP IS NOT NULL AND stop_day IS NULL",
-                     "The end date is impossible, in the future or before the start, so we blank it.")
+                     "The end date is impossible, in the future, or before the start or the birth, so we blank it.")
 
 RULES = {
     "patients": [
-        REPEATED,
         Rule("patient_id_missing", "rejected", "Id", "Id IS NULL",
              "No other record can belong to this patient."),
+        REPEATED,
         Rule("patient_id_reused", "rejected", "Id", "row <> first_row_of_id",
              "The ID is taken by an earlier row with other details, and we keep the first."),
         Rule("birth_date_unusable", "repaired", "BIRTHDATE", "birth IS NULL",
@@ -82,26 +82,27 @@ RULES = {
              "It is not on our list and could be anything, even a name, so it becomes other."),
     ],
     "conditions": [
-        REPEATED,
         UNKNOWN_PATIENT,
         code_invalid("diagnosis"),
         *date_rules("START"),
+        REPEATED,
         Rule("start_missing", "repaired", "START", "START IS NULL",
              "A diagnosis counts from any date, so we keep it with a blank date."),
         STOP_UNUSABLE,
     ],
     "medications": [
-        REPEATED,
         UNKNOWN_PATIENT,
         code_invalid("drug"),
         date_missing("START"),
         *date_rules("START"),
+        REPEATED,
         STOP_UNUSABLE,
         Rule("drug_not_listed", "noted", "DESCRIPTION", "len(generics) = 0",
              "Neither the name nor the code is in drugs.csv. Ask for these by their code."),
+        Rule("drug_name_and_code_differ", "noted", "DESCRIPTION", "differ",
+             "The name and the code are for different drugs. One may leave a drug out, so we count both."),
     ],
     "observations": [
-        REPEATED,
         UNKNOWN_PATIENT,
         code_invalid("lab"),
         date_missing("DATE"),
@@ -118,6 +119,7 @@ RULES = {
         Rule("value_out_of_range", "rejected", "VALUE", "finding = 'value_out_of_range'",
              "The number is outside the widest range we accept in this unit, and we can't tell which "
              "part is wrong."),
+        REPEATED,
         Rule("type_fixed", "repaired", "TYPE", "kind <> lower(TYPE)",
              "units.csv lists this lab as a number, so the type is wrong and not the value."),
         Rule("unit_assumed", "repaired", "UNITS", "finding = 'unit_assumed'",
@@ -238,19 +240,26 @@ def read_drugs() -> dict[str, list[str]]:
     return {row["word"]: row["generic"].split("|") for row in rule_rows("drugs.csv")}
 
 
-def generic_names(drugs: dict[str, list[str]], code: str | None, description: str | None) -> list[str]:
-    """Return every generic name that a drug's name or its code gives."""
+def only_words(text: str) -> str:
+    """Return lower-case letters and digits with single spaces, so "Actoplus-Met" is "actoplus met"."""
+    return " ".join(re.findall("[a-z0-9]+", text.lower()))
+
+
+def generic_names(
+    drugs: dict[str, list[str]], code: str | None, description: str | None
+) -> tuple[list[str], bool]:
+    """Return every generic name that a drug's name or its code gives, and whether the two differ."""
     # The longest word comes first, so "ethinyl estradiol" is never read as "estradiol".
-    names = sorted((word for word in drugs if not word.isdigit()), key=len, reverse=True)
-    words = "|".join(re.escape(name) for name in names)
-    text = " ".join((description or "").lower().split())
-    found = {name for word in re.findall(f"(?<![a-z0-9])(?:{words})(?![a-z0-9])", text)
-             for name in drugs[word]}
+    named = {only_words(word): generics for word, generics in drugs.items() if not word.isdigit()}
+    words = "|".join(sorted(named, key=len, reverse=True))
+    text = only_words(description or "")
+    found = {name for word in re.findall(rf"\b(?:{words})\b", text) for name in named[word]}
     # The research question depends on metformin, so also find it in "MetforminHCl" or "Metformin500".
     if "metformin" in text:
         found.add("metformin")
-    # When the two disagree, one leaves a drug out, so the patient got everything that either one says.
-    return sorted(found.union(drugs.get(code, [])))
+    coded = set(drugs.get(code, []))
+    # When the two differ, one may leave a drug out, so the patient got everything that either says.
+    return sorted(found | coded), bool(found and coded and found != coded)
 
 
 def clean(con, as_of: date) -> None:
@@ -262,7 +271,7 @@ def clean(con, as_of: date) -> None:
         CREATE MACRO to_day(text) AS CASE
             WHEN regexp_full_match(text, '(19|[2-9][0-9])[0-9]{2}-[0-9]{2}-[0-9]{2}'
                 || '([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\\.[0-9]+)?)?'
-                || '(Z|[+-][0-9]{2}:[0-9]{2})?)?')
+                || '(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])?)?')
             THEN TRY_CAST(left(text, 10) AS DATE) END""")
     # Capital letters don't matter in a UUID. In any other ID they can mean another person.
     con.execute("""
@@ -282,10 +291,10 @@ def clean(con, as_of: date) -> None:
 
 
 def find_id_numbers(con) -> None:
-    """List the digits of patients' ID numbers, because one typed as a code looks like a code."""
+    """List the digits of ID numbers and birth dates, because one typed as a code looks like a code."""
     con.execute("""
         CREATE TABLE id_numbers AS SELECT DISTINCT
-            regexp_replace(unnest([Id, SSN, DRIVERS, PASSPORT]), '[^0-9]', '', 'g') AS number
+            regexp_replace(unnest([Id, SSN, DRIVERS, PASSPORT, left(BIRTHDATE, 10)]), '[^0-9]', '', 'g') AS number
         FROM raw_patients""")
     # A code that we ship stays, because it can equal somebody's number by chance.
     make_table(con, "shipped_codes", {"code": "TEXT"}, [(code,) for code in shipped_codes()])
@@ -328,7 +337,8 @@ JOIN_PATIENT = """LEFT JOIN (SELECT patient AS known_patient, birth, death FROM 
                   ON known_patient = one_id(PATIENT)"""
 
 # A usable end date, or NULL.
-STOP_DAY = """CASE WHEN to_day(STOP) <= as_of() AND (to_day(STOP) < to_day(START)) IS NOT TRUE
+STOP_DAY = """CASE WHEN to_day(STOP) <= as_of()
+                        AND (to_day(STOP) < to_day(START) OR to_day(STOP) < birth) IS NOT TRUE
                    THEN to_day(STOP) END AS stop_day"""
 
 
@@ -360,15 +370,15 @@ def clean_conditions(con) -> None:
 def clean_medications(con) -> None:
     drugs = read_drugs()
     described = con.execute("SELECT DISTINCT CODE, DESCRIPTION FROM raw_medications").fetchall()
-    make_table(con, "drug_names", {"drug_code": "TEXT", "described": "TEXT", "generics": "TEXT[]"},
-               [(*drug, generic_names(drugs, *drug)) for drug in described])
+    make_table(con, "drug_names", {"drug_code": "TEXT", "described": "TEXT", "generics": "TEXT[]", "differ": "BOOLEAN"},
+               [(*drug, *generic_names(drugs, *drug)) for drug in described])
     check_rows(con, "medications", f"""
         SELECT *, {first_row("medications")}, to_day(START) AS day, {STOP_DAY}
         FROM raw_medications {JOIN_PATIENT}
         JOIN drug_names ON drug_code IS NOT DISTINCT FROM CODE
                        AND described IS NOT DISTINCT FROM DESCRIPTION""")
     keep_rows(con, "medications", """
-        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, generics, birth, death,
+        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, generics, differ, birth, death,
         day, stop_day""")
 
 

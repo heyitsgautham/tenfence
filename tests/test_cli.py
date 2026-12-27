@@ -17,7 +17,7 @@ from tenfence import build as building
 from tenfence import cli
 from tenfence.build import build
 from tenfence.ledger import Reply, ask
-from tenfence.settings import Settings, Stop, load_settings
+from tenfence.settings import QUESTIONS, Settings, Stop, load_settings
 from tenfence.store import TABLES, open_store
 
 
@@ -305,3 +305,15 @@ def test_the_report_says_that_it_can_count_patients(edge_store):
     report = (edge_store / "report.md").read_text("utf-8")
     assert "never patients" not in report
     assert "one row in patients.csv is one patient" in report
+
+
+def test_the_guard_remembers_from_any_folder(edge_folder, tmp_path, monkeypatch, capsys):
+    out = str(tmp_path / "store" / "out")
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+    monkeypatch.chdir(tmp_path / "one")
+    cli.main(["run", "--data", str(edge_folder), "--out", out])
+    monkeypatch.chdir(tmp_path / "two")
+    cli.main(["ask", str(QUESTIONS / "metformin.toml"), "--out", out])
+    assert (tmp_path / "store" / ".tenfence" / "ledger.db").exists()
+    assert not list((tmp_path / "one").iterdir()) and not list((tmp_path / "two").iterdir())

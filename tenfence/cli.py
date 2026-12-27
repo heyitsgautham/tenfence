@@ -20,7 +20,7 @@ from tenfence.count import patients
 from tenfence.ledger import ask, explain
 from tenfence.madeup import random_people
 from tenfence.question import BadQuestion, parse, read_file
-from tenfence.settings import KEY, LEDGER, PACKAGE, QUESTIONS, REPO, Stop, load_settings
+from tenfence.settings import PACKAGE, QUESTIONS, REPO, Stop, key_path, ledger_path, load_settings
 from tenfence.store import open_store
 
 DONE, FAILED, REFUSED = 0, 2, 3
@@ -30,7 +30,7 @@ RESEARCH_QUESTION = QUESTIONS / "metformin.toml"
 def run(args) -> int:
     settings = load_settings()
     raw = read_file(RESEARCH_QUESTION)
-    balances = build(args.data, args.out, KEY, args.as_of, args.shift, settings)
+    balances = build(args.data, args.out, key_path(args.out), args.as_of, args.shift, settings)
     print(report.table(balances))
     unlisted = (args.out / report.LOG_FILE).read_text("utf-8").count("drug_not_listed")
     if unlisted:
@@ -45,7 +45,7 @@ def run(args) -> int:
         print("Date shift check   not needed, because dates are not shifted")
     print()
     with open_store(args.out, settings) as con:
-        reply = ask(raw, con, args.study, LEDGER, settings)
+        reply = ask(raw, con, args.study, ledger_path(args.out), settings)
     report.add_reply(args.out, reply)
     return show_reply(reply)
 
@@ -54,11 +54,11 @@ def ask_one(args) -> int:
     settings = load_settings()
     raw = read_file(args.file)
     with open_store(args.out, settings) as con:
-        reply = ask(raw, con, args.study, LEDGER, settings)
+        reply = ask(raw, con, args.study, ledger_path(args.out), settings)
         code = show_reply(reply)
         if args.explain:
             print("\nOwner only, so don't share this part.")
-            for line in explain(raw, con, args.study, LEDGER, settings):
+            for line in explain(raw, con, args.study, ledger_path(args.out), settings):
                 print(textwrap.fill(line, 80, subsequent_indent=" " * 10))
     return code
 
@@ -79,7 +79,7 @@ def serve(args) -> int:
     except OSError:
         raise Stop(f"Port {args.port} is already in use. Pick another one with --port.")
     with port, open_store(args.out, settings) as con:
-        app = make_app(con, args.study, LEDGER, settings, demo)
+        app = make_app(con, args.study, ledger_path(args.out), settings, demo)
         print(f"Tenfence is on http://127.0.0.1:{args.port}. Press Ctrl+C to stop.", flush=True)
         # No access log, because it keeps requests, and no error log, because it quotes values.
         config = uvicorn.Config(app, access_log=False, log_level="critical")

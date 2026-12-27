@@ -58,6 +58,7 @@ CASES = {
         "date_before_birth": {"START": "1980-04-30"},
         "stop_unusable": {"STOP": "2026-12-28"},
         "drug_not_listed": {"DESCRIPTION": "Ann Smith", "CODE": "123"},
+        "drug_name_and_code_differ": {"DESCRIPTION": "Lisinopril 10 MG"},
     }),
     "observations": (RESULT, {
         "unknown_patient": {"PATIENT": "p9"},
@@ -329,6 +330,7 @@ def test_a_wrong_line_in_units_csv_stops_with_its_number(change, monkeypatch):
     ("1", "MetforminHCl 500 MG", ["metformin"]),
     ("1", "Metformin500", ["metformin"]),
     ("1", "Zituvimet 100 MG", ["metformin", "sitagliptin"]),
+    ("1", "Actoplus-Met 15 MG / 850 MG", ["metformin", "pioglitazone"]),
     ("1", "Yaz 28 Day Pack", ["drospirenone", "ethinyl estradiol"]),
     ("1", "insulin human  isophane 70 UNT/ML [Humulin]", ["insulin human"]),
     ("860975", None, ["metformin"]),
@@ -339,7 +341,7 @@ def test_a_wrong_line_in_units_csv_stops_with_its_number(change, monkeypatch):
     ("1", None, []),
 ])
 def test_drug_names_come_from_the_list(code, description, expected):
-    assert generic_names(read_drugs(), code, description) == expected
+    assert generic_names(read_drugs(), code, description)[0] == expected
 
 
 def test_a_row_that_vanishes_stops_the_run(tmp_path):
@@ -347,3 +349,28 @@ def test_a_row_that_vanishes_stops_the_run(tmp_path):
     counts["conditions"] = FileCount(3, [], 0)
     with pytest.raises(Stop, match="conditions.csv don't add up"):
         balance(con, counts)
+
+
+def test_a_bad_row_that_appears_twice_is_rejected_twice(tmp_path):
+    bad = RESULT | {"DATE": "2015-02-30"}
+    con, _ = cleaned(tmp_path, observations=[bad, bad, RESULT, RESULT])
+    log = con.execute("SELECT position, rule, kept_position FROM row_log ORDER BY position").fetchall()
+    assert [(rule, kept) for _, rule, kept in log[:2]] == [("date_impossible", None)] * 2
+    assert log[2][1:] == ("repeated_row", log[2][0] - 1)
+
+
+def test_a_stop_date_before_birth_goes_when_the_start_is_blank(tmp_path):
+    con, _ = cleaned(tmp_path, conditions=[CONDITION | {"START": "", "STOP": "1970-01-01"}])
+    assert con.execute("SELECT stop_day FROM clean_conditions").fetchall() == [(None,)]
+
+
+@pytest.mark.parametrize("offset, kept", [("+05:30", 1), ("-14:00", 1), ("+99:99", 0), ("+05:60", 0)])
+def test_a_time_zone_must_be_a_real_one(offset, kept, tmp_path):
+    con, _ = cleaned(tmp_path, observations=[RESULT | {"DATE": f"2015-06-01T10:00:00{offset}"}])
+    assert con.execute("SELECT count(*) FROM clean_observations").fetchone() == (kept,)
+
+
+def test_a_birth_date_typed_as_a_code_is_rejected(tmp_path):
+    typed = PATIENT["BIRTHDATE"][:10].replace("-", "")
+    con, _ = cleaned(tmp_path, conditions=[CONDITION | {"CODE": typed}])
+    assert con.execute("SELECT rule FROM row_log").fetchall() == [("code_invalid",)]

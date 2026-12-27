@@ -32,7 +32,7 @@ NUMBER = re.compile(r"[+-]?0*([0-9]{1,7}(\.[0-9]*)?|\.[0-9]+)")
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 TIME = re.compile(  # nothing, or a time of day such as T08:30, " 08:30:00.5" or T08:30:00Z
-    r"([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?"
+    r"([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]+)?)?(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])?)?"
 )
 
 # ECG results are far longer than the csv module's usual limit. Windows allows no more than this.
