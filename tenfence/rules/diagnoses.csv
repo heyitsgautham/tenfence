@@ -1,0 +1,159 @@
+code,name
+1734006,fracture of the vertebral column with spinal cord injury
+5602001,opioid abuse
+6072007,bleeding from anus
+7200002,alcoholism
+8011004,dysarthria
+10509002,acute bronchitis
+11218009,infection caused by Pseudomonas aeruginosa
+13645005,chronic obstructive lung disease
+15724005,fracture of vertebral column without spinal cord injury
+15777000,prediabetes
+16114001,fracture of ankle
+19169002,miscarriage in first trimester
+22298006,heart attack
+22325002,abnormal gait
+24079001,atopic dermatitis
+26929004,Alzheimer's disease
+27942005,shock
+30832001,rupture of patellar tendon
+33737001,fracture of rib
+35999006,blighted ovum
+36971009,sinusitis
+38341003,hypertensive disorder
+38822007,cystitis
+39848009,whiplash injury to neck
+40055000,chronic sinusitis
+40275004,contact dermatitis
+43878008,streptococcal sore throat
+44054006,type 2 diabetes
+44465007,sprain of ankle
+46635009,type 1 diabetes
+47505003,posttraumatic stress disorder
+47693006,rupture of appendix
+49436004,atrial fibrillation
+53741008,coronary heart disease
+55680006,drug overdose
+55822004,hyperlipidemia
+58150001,fracture of clavicle
+59621000,high blood pressure
+62106007,concussion with no loss of consciousness
+62564004,concussion with loss of consciousness
+64859006,osteoporosis
+65275009,acute cholecystitis
+65363002,otitis media
+65710008,acute respiratory failure
+65966004,fracture of forearm
+68496003,polyp of colon
+69896004,rheumatoid arthritis
+70704007,sprain of wrist
+72892002,normal pregnancy
+73211009,"diabetes, type not stated"
+74400008,appendicitis
+75498004,acute bacterial sinusitis
+79586000,tubal pregnancy
+80394007,hyperglycemia
+82423001,chronic pain
+83664006,idiopathic atrophic hypothyroidism
+84114007,heart failure
+84757009,epilepsy
+87433001,pulmonary emphysema
+88805009,chronic congestive heart failure
+90560007,gout
+92691004,carcinoma in situ of prostate
+93761005,primary malignant neoplasm of colon
+94260004,secondary malignant neoplasm of colon
+95417003,primary fibromyalgia syndrome
+109838007,overlapping malignant neoplasm of colon
+110030002,concussion injury of brain
+126906006,neoplasm of prostate
+127013003,diabetic renal disease
+127295002,traumatic brain injury
+128613002,seizure disorder
+156073000,fetus with unknown complication
+161622006,history of lower limb amputation
+162573006,suspected lung cancer
+162864005,body mass index 30+ - obesity
+185086009,chronic obstructive bronchitis
+190905008,cystic fibrosis
+192127007,child attention deficit disorder
+195662009,acute viral pharyngitis
+195967001,asthma
+196416002,impacted molars
+197927001,recurrent urinary tract infection
+198992004,antepartum eclampsia
+200936003,lupus erythematosus
+201834006,localized primary osteoarthritis of the hand
+225444004,at risk for suicide
+230265002,familial Alzheimer's disease of early onset
+230690007,stroke
+232353008,perennial allergic rhinitis with seasonal variation
+233604007,pneumonia
+233678006,childhood asthma
+235919008,cholelithiasis
+236077008,protracted diarrhea
+237602007,metabolic syndrome X
+239720000,tear of meniscus of knee
+239872002,osteoarthritis of hip
+239873007,osteoarthritis of knee
+241929008,acute allergic reaction
+249944006,monoparesis - arm
+254632001,small cell carcinoma of lung
+254637007,non-small cell lung cancer
+254837009,malignant neoplasm of breast
+262574004,bullet wound
+263102004,fracture subluxation of wrist
+271737000,anemia
+275272006,brain damage - traumatic
+283371005,laceration of forearm
+283385000,laceration of thigh
+284549007,laceration of hand
+284551006,laceration of foot
+301011002,Escherichia coli urinary tract infection
+302870006,hypertriglyceridemia
+307731004,injury of tendon of the rotator cuff of shoulder
+309557009,numbness of face
+314994000,metastasis from malignant tumor of prostate
+359817006,closed fracture of hip
+363406005,malignant tumor of colon
+367498001,seasonal allergic rhinitis
+370143000,major depression disorder
+370247008,facial laceration
+386806002,impaired cognition
+398254007,preeclampsia
+399211009,history of heart attack
+403190006,first degree burn
+403191005,second degree burn
+403192003,third degree burn
+408512008,body mass index 40+ - severely obese
+410429000,cardiac arrest
+422034002,diabetic retinopathy due to type 2 diabetes
+424132000,non-small cell carcinoma of lung TNM stage 1
+427089005,diabetes from cystic fibrosis
+428251008,history of appendectomy
+429007001,history of cardiac arrest
+429280009,history of amputation of foot
+431855005,chronic kidney disease stage 1
+431856006,chronic kidney disease stage 2
+433144002,chronic kidney disease stage 3
+443165006,pathological fracture due to osteoporosis
+444448004,injury of medial collateral ligament of knee
+444470001,injury of anterior cruciate ligament
+444814009,viral sinusitis
+446096008,perennial allergic rhinitis
+449868002,smokes tobacco daily
+698754002,chronic paralysis due to lesion of spinal cord
+703151001,history of single seizure
+707577004,female infertility
+709044004,chronic kidney disease
+713197008,recurrent rectal polyp
+723857007,silent micro-hemorrhage of brain
+1501000119109,proliferative diabetic retinopathy due to type 2 diabetes
+1551000119108,nonproliferative diabetic retinopathy due to type 2 diabetes
+60951000119105,blindness due to type 2 diabetes
+67811000119102,primary small cell malignant neoplasm of lung TNM stage 1
+90781000119102,microalbuminuria due to type 2 diabetes
+97331000119101,macular edema and retinopathy due to type 2 diabetes
+124171000119105,chronic intractable migraine without aura
+157141000119108,proteinuria due to type 2 diabetes
+368581000119106,neuropathy due to type 2 diabetes

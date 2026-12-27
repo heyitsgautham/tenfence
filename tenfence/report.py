@@ -3,8 +3,23 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from tenfence.clean import RULES
 from tenfence.ledger import Reply
-from tenfence.load import FileCount
+from tenfence.load import FileCount, make_table
+from tenfence.settings import Stop
+
+REPORT_FILE = "report.md"
+LOG_FILE = "row_log.csv"
+
+COUNTED_ONLY = {
+    "after_death": "Dated after the patient's death date.",
+    "encounter_blank": "No encounter ID.",
+    "same_time_different_value": "Groups of rows with the same patient, time and lab but different "
+                                 "values. We can't tell which is right, so we keep them all.",
+    "drug_not_listed": "No word of the drug name is in drugs.csv. Ask for these by their code.",
+    "unit_respelled": "The unit label is another spelling of the standard unit.",
+    "unit_not_checked": "The lab is not in units.csv, so its numbers can't be compared.",
+}
 
 
 @dataclass(frozen=True)
@@ -19,21 +34,78 @@ class Balance:
 
 def balance(con, counts: dict[str, FileCount]) -> dict[str, Balance]:
     """Count the rows per file, and raise Stop if a file does not add up."""
-    raise NotImplementedError
+    balances = {}
+    for file, count in counts.items():
+        unreadable = len(count.unreadable)
+        kept = con.execute(f"SELECT count(*) FROM clean_{file}").fetchone()[0]
+        removed, rejected = con.execute(
+            "SELECT count(*) FILTER (action = 'removed'), count(*) FILTER (action = 'rejected') "
+            "FROM row_log WHERE file = ?", [file]).fetchone()
+        if count.rows != kept + removed + rejected:
+            raise Stop(f"The rows of {file}.csv don't add up. Read {count.rows:,}, kept {kept:,}, "
+                       f"removed {removed:,}, rejected {rejected:,}.")
+        balances[file] = Balance(count.rows + unreadable, kept, removed, rejected + unreadable)
+    return balances
 
 
 def table(balances: dict[str, Balance]) -> str:
     """Return the row table that `run` prints."""
-    raise NotImplementedError
+    lines = ["Rows    " + "".join(f"  {file}" for file in balances)]
+    for field in ("read", "kept", "removed", "rejected"):
+        lines.append(f"{field:<8}" + "".join(
+            f"  {getattr(row, field):>{len(file)},}" for file, row in balances.items()))
+    # balance() stops the run when a file does not add up, so every file is ok here.
+    lines.append("balance " + "".join(f"  {'ok':>{len(file)}}" for file in balances))
+    return "\n".join(lines)
 
 
 def write(
     con, counts: dict[str, FileCount], balances: dict[str, Balance], folder: Path
 ) -> list[Path]:
     """Write report.md and row_log.csv into folder, and return their paths for the scan."""
-    raise NotImplementedError
+    report, log = folder / REPORT_FILE, folder / LOG_FILE
+    # The log says where a row is and which rule touched it, and never what the row holds.
+    make_table(con, "unreadable", {"file": "TEXT", "line": "BIGINT"},
+               [(file, line) for file, count in counts.items() for line in count.unreadable])
+    con.sql("""
+        FROM row_log UNION ALL
+        SELECT file, line, 'line', 'rejected', 'unreadable_line', '', NULL FROM unreadable
+        ORDER BY file, position_kind, position, rule""").write_csv(str(log))
+
+    touched = dict(con.execute(
+        "SELECT file || rule, count(*) FROM row_log GROUP BY ALL").fetchall())
+    rules = ["| File | Rule | What we do | Rows | Why |", "|---|---|---|---:|---|"]
+    for file, count in counts.items():
+        rules.append(f"| {file} | `unreadable_line` | rejected | {len(count.unreadable):,} "
+                     "| The line has the wrong number of columns or broken characters. |")
+        rules += [f"| {file} | `{rule.name}` | {rule.action} | {touched.get(file + rule.name, 0):,} "
+                  f"| {rule.why} |" for rule in RULES[file]]
+
+    counted = ["| Item | File | Count | What it means |", "|---|---|---:|---|"]
+    for item, file, rows, codes in con.execute("FROM counted_only ORDER BY item, file").fetchall():
+        shown = f" Codes {', '.join(codes)}." if codes else ""
+        counted.append(f"| `{item}` | {file} | {rows:,} | {COUNTED_ONLY[item]}{shown} |")
+    counted += [f"| `extra_column` | {file} | {count.extra_columns:,} | Columns we don't know and ignore. |"
+                for file, count in counts.items()]
+
+    report.write_text("\n".join([
+        "# Tenfence report", "",
+        "This report counts rows and never patients.", "",
+        "## Rows in each file", "", "```text", table(balances), "```", "",
+        "## What each rule did", "",
+        "The first rule that rejects or removes a row wins, so each row is counted there once.",
+        "A kept row can have more than one repair.",
+        f"`{LOG_FILE}` lists every row.", "", *rules, "",
+        "## Counted and left as they are", "", *counted, "",
+        "## Checks", "",
+        "The leak scan passed, and so did the date shift check if dates were shifted.",
+        "A run that fails a check never publishes this folder.", "",
+    ]), "utf-8")
+    return [report, log]
 
 
 def add_reply(folder: Path, reply: Reply) -> None:
     """Add the research question and its reply to the end of report.md."""
-    raise NotImplementedError
+    answer = f"{reply.count} patients" if reply.status == "answered" else reply.message
+    with open(folder / REPORT_FILE, "a", encoding="utf-8") as file:
+        file.write(f"\n## Research question\n\n{reply.question}\n\nAnswer: {answer}\n")
