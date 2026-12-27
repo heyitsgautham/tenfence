@@ -1,0 +1,3 @@
+min_count = 10     # no answer may point to fewer people than this
+max_answers = 15   # new answers one study may get
+max_refusals = 40  # refusals one study may get

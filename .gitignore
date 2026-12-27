@@ -1,0 +1,14 @@
+# Patient data, the built store and the secret key never go into git.
+data/
+out*/
+.out*/
+sample*/
+.tenfence/
+*.duckdb
+*.db
+
+.venv/
+__pycache__/
+.pytest_cache/
+dist/
+.DS_Store
