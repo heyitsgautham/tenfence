@@ -2,8 +2,11 @@
 
 import duckdb
 import pytest
+from conftest import AS_OF
 
+from tenfence import build as building
 from tenfence import cli
+from tenfence.build import build
 from tenfence.ledger import Reply
 from tenfence.settings import Settings, Stop, load_settings
 from tenfence.store import TABLES, open_store
@@ -85,3 +88,50 @@ def test_ctrl_c_stops_without_a_traceback(monkeypatch, capsys):
     monkeypatch.setattr(cli, "load_settings", interrupt)
     assert cli.main(["break"]) == 2
     assert capsys.readouterr().err == "Stopped.\n"
+
+
+def test_build_never_deletes_a_folder_that_is_not_ours(edge_folder, tmp_path, settings):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "thesis.txt").write_text("keep me")
+    with pytest.raises(Stop, match="holds other files"):
+        build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
+    assert (tmp_path / "out" / "thesis.txt").read_text() == "keep me"
+
+
+@pytest.mark.parametrize("check, result", [("scan", ["patients.name_id"]), ("patients", None)])
+def test_a_failed_check_leaves_the_old_store(check, result, edge_folder, tmp_path, monkeypatch, settings):
+    out = tmp_path / "out"
+    build(edge_folder, out, tmp_path / "key", AS_OF, True, settings)
+    before = {file.name: file.read_bytes() for file in out.iterdir()}
+    assert before.keys() == {"clean.duckdb", "report.md", "row_log.csv"}
+
+    # Either the scan finds a place, or true and shifted dates give two different answers.
+    answers = iter([{"P-1"}, {"P-2"}])
+    monkeypatch.setattr(building, check, lambda *_: result or next(answers))
+    with pytest.raises(Stop):
+        build(edge_folder, out, tmp_path / "key", AS_OF, True, settings)
+    assert {file.name: file.read_bytes() for file in out.iterdir()} == before
+    assert sorted(file.name for file in tmp_path.iterdir()) == ["key", "out"]  # nothing left behind
+
+
+def test_run_prints_the_balance_and_writes_the_reply(edge_folder, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    command = ["run", "--data", str(edge_folder), "--as-of", str(AS_OF)]
+    assert cli.main(command) == 0
+    printed = capsys.readouterr().out
+    assert "balance " in printed and "Leak scan          passed" in printed
+    assert "Answer    14 patients" in printed
+    assert "Answer: 14 patients" in (tmp_path / "out" / "report.md").read_text("utf-8")
+    assert cli.main([*command, "--no-shift"]) == 0  # the same data and answer, so the study goes on
+
+
+def test_other_data_gets_another_dataset_id(edge_folder, tmp_path):
+    for name in ("patients", "conditions"):
+        (tmp_path / f"{name}.csv").write_bytes((edge_folder / f"{name}.csv").read_bytes())
+    files = ("patients", "conditions")
+    same = building.dataset_id(edge_folder, files, b"k")
+    assert building.dataset_id(tmp_path, files, b"k") == same
+    with open(tmp_path / "conditions.csv", "a") as file:
+        file.write("\n")
+    assert building.dataset_id(tmp_path, files, b"k") != same
+    assert building.dataset_id(edge_folder, files, b"other") != same

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tenfence</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: Atkinson; src: url(/fonts/AtkinsonHyperlegible-Regular.woff2); }
+@font-face { font-family: Atkinson; src: url(/fonts/AtkinsonHyperlegible-Bold.woff2); font-weight: bold; }
+
+:root {
+  --paper: #F7F8F5; --ink: #16211D; --line: #D5DAD3;
+  --answered: #0F6B4F; --exposed: #A8361B; --refused: #44546A;
+  font: 112.5%/1.45 Atkinson, sans-serif;  /* 18 px, and every size below follows it */
+  font-variant-numeric: tabular-nums;
+  color: var(--ink); background: var(--paper);
+}
+@media (min-width: 1700px) and (min-height: 1000px) { :root { font-size: 131.25%; } }
+@media (max-width: 760px) { :root { font-size: 100%; } }
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+nav, main > section { width: min(100% - 2rem, 75rem); margin-inline: auto; }
+nav { display: flex; gap: 1.5rem; align-items: baseline; padding-block: .8rem; }
+nav b { font-size: 1.35rem; margin-right: auto; }
+a { color: inherit; text-underline-offset: .3em; }
+nav a { text-decoration: none; padding: .2rem 0; }
+nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; font-weight: bold; }
+h2 { font-size: 1.35rem; line-height: 1.3; }
+button, input { font: inherit; color: inherit; }
+button { padding: .5rem 1.1rem; border: 1px solid var(--ink); border-radius: 4px; background: none; cursor: pointer; }
+button.main { background: var(--ink); color: var(--paper); font-weight: bold; }
+:focus-visible { outline: 3px solid var(--answered); outline-offset: 3px; }
+input:focus-visible { outline-offset: 0; }
+.answered { color: var(--answered); }
+.exposed { color: var(--exposed); }
+.refused { color: var(--refused); }
+
+/* Screen 1, Ask */
+#ask { padding-block: 2.2rem 4rem; }
+#ask h1 { font-size: 2.3rem; font-weight: normal; line-height: 1.6; margin-bottom: 1.4rem; text-wrap: pretty; }
+#ask h1 input { width: 5ch; min-width: 2.2em; max-width: 100%; padding: 0 .3em; border: 1px solid var(--line); border-bottom: 2px solid var(--ink);
+  border-radius: 4px 4px 0 0; background: #fff; font-weight: bold; text-align: center; line-height: 1.3; }
+#ask h1 input[name=drug] { width: 11ch; min-width: 5em; }
+@supports (field-sizing: content) { #ask h1 input[name] { field-sizing: content; width: auto; } }
+#ask h1 span { white-space: nowrap; }
+#reply { margin-top: 2rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
+#result { font-size: 96px; font-weight: bold; line-height: 1.05; margin-bottom: 1rem; }
+#result small { font-size: 1.6rem; font-weight: normal; }
+#reply p, #reply ul { margin-bottom: .6rem; }
+#result.words { font-size: clamp(2.6rem, 6vw, 4.5rem); }
+#read-back { max-width: 64rem; }
+#message { font-size: 1.25rem; text-wrap: pretty; }
+summary { cursor: pointer; text-decoration: underline; text-underline-offset: .3em; width: fit-content; }
+pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem 1rem; margin-top: .6rem; border: 1px solid var(--line); }
+#history { margin-top: 2.2rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
+#history header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 2rem; margin-bottom: .6rem; }
+#history li { display: grid; grid-template-columns: 1fr 9rem; gap: 1.5rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+#history ol { list-style: none; padding: 0; }
+#history li b { text-align: right; }
+
+/* Screen 2, Replay */
+.bar { position: sticky; top: 0; background: var(--paper); border-block: 1px solid var(--line); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .8rem; padding-block: .6rem; }
+.bar p { margin-left: auto; font-weight: bold; }
+#now { min-height: 4.6rem; padding-block: .8rem .4rem; }
+#sides { display: grid; grid-template-columns: 1fr 1fr; }
+#sides > section { min-width: 0; }
+#sides > section:first-child { padding-right: 2rem; border-right: 1px solid var(--line); }
+#sides > section:last-child { padding-left: 2rem; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: .3rem; }
+th, td { text-align: left; font-weight: normal; padding: .3rem .8rem .3rem 0; border-bottom: 1px solid var(--line); height: 2.3rem; line-height: 1.2; }
+thead th { color: var(--refused); }
+td { font-size: 1.15rem; white-space: nowrap; }
+td.latest { font-weight: bold; }
+.left-over { margin-top: 1rem; line-height: 1.3; min-height: 4.6rem; text-wrap: pretty; }
+.left-over b { display: block; }
+.left-over .exposed { font-size: 2.4rem; line-height: 1.25; }
+.card { margin-top: .8rem; padding: .3rem 1rem; border: 1px solid var(--line); }
+.card div { display: grid; grid-template-columns: 9rem 1fr auto; gap: .8rem; padding: .35rem 0; }
+.card div + div { border-top: 1px solid var(--line); }
+.card dd:nth-of-type(1) { font-weight: bold; }
+.three td, .three tbody th { font-size: 1.45rem; height: 5.9rem; }
+.three .left-over .exposed { font-size: 4rem; }
+.three .left-over { margin-top: 2rem; font-size: 1.25rem; min-height: 5.8em; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 760px) {
+  #ask { padding-top: 1rem; }
+  #ask h1 { font-size: 1.6rem; }
+  #history li { grid-template-columns: 1fr 5.5rem; gap: 1rem; }
+  .bar p { order: -1; margin: 0; }
+  .bar button { flex: 1; padding-inline: .5rem; }
+  #sides { grid-template-columns: 1fr; margin-top: .6rem; }
+  #sides > section:first-child { padding: 0 0 1.5rem; border: 0; }
+  #sides > section:last-child { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+  .card div { grid-template-columns: 6.5rem 1fr auto; }
+  .three td, .three tbody th { font-size: 1.25rem; height: 3rem; }
+  .three .left-over .exposed { font-size: 2.4rem; }
+  .three td { white-space: normal; }
+  td { white-space: normal; font-size: 1.05rem; }
+}
+</style>
+</head>
+<body>
+<nav>
+  <b>Tenfence</b>
+  <a href="#ask">Ask</a>
+  <a href="#replay" id="replay-link" hidden>Replay</a>
+</nav>
+
+<main>
+<section id="ask">
+  <form>
+    <h1>
+      How many patients started <input name="drug" value="metformin" aria-label="Drug" autocomplete="off" spellcheck="false">
+      at age <span><input name="age" value="18" aria-label="Lowest age at the start" inputmode="numeric" autocomplete="off"> or over,</span>
+      have type 2 diabetes, and on a later day had an HbA1c above
+      <span><input name="cutoff" value="5.7" aria-label="HbA1c cutoff in percent" inputmode="decimal" autocomplete="off"> %?</span>
+    </h1>
+    <button class="main">Count patients</button>
+  </form>
+
+  <div id="reply" aria-live="polite" hidden>
+    <p id="result"></p>
+    <p id="message"></p>
+    <ul id="problems"></ul>
+    <p id="read-back"></p>
+    <details><summary>Show the JSON sent</summary><pre id="sent"></pre></details>
+  </div>
+
+  <div id="history">
+    <header><h2>Asked in this study</h2><p id="answers-left"></p></header>
+    <ol></ol>
+  </div>
+</section>
+
+<section id="replay" hidden>
+  <div class="bar">
+    <button class="main" id="next">Next question</button>
+    <button id="switch"></button>
+    <p>All patients are synthetic. The left side is unprotected on purpose.</p>
+  </div>
+  <p id="now" aria-live="polite"></p>
+  <div id="sides">
+    <section data-side="simple"><h2>Only the under-<span id="min-count"></span> rule</h2></section>
+    <section data-side="tenfence"><h2>Tenfence</h2></section>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = (selector, from = document) => from.querySelector(selector);
+
+/* Make an element. Text goes in as text and never as HTML. */
+function make(tag, text = "", className = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = className;
+  return element;
+}
+
+/* Keep a number and its % on one line. */
+const joined = text => text.replaceAll(" %", "\u00a0%");
+
+// Screen 1, Ask
+
+const NO_COUNT = "No count given";
+const HEADINGS = {refused: NO_COUNT, closed: "Study closed", invalid: "Not a valid question",
+                  stopped: "Study stopped", error: "Something went wrong"};
+let waiting = false;
+
+
+/* Send a number as a number, and anything else as typed, so the server can say what is wrong. */
+const typed = text => text.trim() && Number.isFinite(Number(text)) ? Number(text) : text;
+
+function show(reply) {
+  const result = $("#result");
+  const answered = reply.status === "answered";
+  result.className = answered ? "answered" : "refused words";
+  result.textContent = answered ? reply.count : HEADINGS[reply.status] || "No reply";
+  if (answered) result.append(make("small", " patients"));
+  // The heading already says "No count given", so don't repeat it in the message.
+  $("#message").textContent = (reply.message || "").replace(NO_COUNT + ". ", "");
+  $("#problems").replaceChildren(...(reply.problems || []).map(problem => make("li", problem)));
+  $("#read-back").textContent = joined(reply.question || "");
+  $("#reply").hidden = false;
+}
+
+async function showHistory() {
+  const response = await fetch("/asked");
+  if (!response.ok) return;
+  const history = await response.json();
+  $("#answers-left").textContent = `${history.answers_left} ${history.answers_left === 1 ? "answer" : "answers"} left`;
+  $("#history ol").replaceChildren(...history.asked.map(past => {
+    const item = make("li");
+    item.append(make("span", joined(past.question)),
+                make("b", past.count ?? NO_COUNT, past.status));
+    return item;
+  }));
+  if (!history.asked.length) $("#history ol").append(make("li", "Nothing yet."));
+}
+
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (waiting) return;
+  waiting = true;
+  const fields = event.target.elements;
+  const question = {
+    start: {drug: fields.drug.value.trim().toLowerCase(), min_age: typed(fields.age.value)},
+    has: [{diagnosis: "44054006"},
+          {lab: "4548-4", above: typed(fields.cutoff.value), when: "after"}],
+  };
+  $("#sent").textContent = JSON.stringify(question, null, 1).replace(/\n\s*/g, " ");
+  const slow = setTimeout(() => {
+    show({});
+    $("#result").textContent = "Checking earlier answers";
+  }, 500);
+  try {
+    const response = await fetch("/count", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(question),
+    });
+    const reply = await response.json();
+    if (reply.status === "error") reply.message = "Tenfence gave no count, and the details are hidden because they can hold patient data.";
+    clearTimeout(slow);
+    show(reply);
+    await showHistory();
+  } catch {
+    clearTimeout(slow);
+    show({message: "The page can't reach Tenfence. Check that tenfence serve is still running."});
+  }
+  waiting = false;
+});
+
+// Screen 2, Replay. Every number and fact below comes from /demo/attack.
+
+const LINES = ["Sex", "Age at start", "Stroke", "Heart disease"];
+let demo, current = "pairs", asked = 0;
+
+/* Draw one side after the first `asked` questions. */
+function drawSide(section, steps) {
+  const side = section.dataset.side;
+  const done = steps.slice(0, asked);
+  const columns = [...new Set(steps.map(step => step.column))].sort();
+  const rows = [...new Set(steps.map(step => step.row))];
+
+  const table = make("table");
+  const head = table.createTHead().insertRow();
+  head.append(...["Group", ...columns].map(text => make("th", text)));
+  const body = table.createTBody();
+  for (const row of rows) {
+    const line = body.insertRow();
+    // A row keeps its place from the start but gets its name only when a question reaches it.
+    line.append(make("th", done.some(step => step.row === row) ? row : ""));
+    for (const column of columns) {
+      const step = done.find(step => step.row === row && step.column === column);
+      const cell = line.insertCell();
+      if (!step) continue;
+      const count = step[side].count;
+      cell.textContent = count ?? NO_COUNT;
+      cell.className = (count === null ? "refused" : "answered") + (step === done.at(-1) ? " latest" : "");
+    }
+  }
+
+  // What this side's own counts gave away so far, by card line.
+  const learned = {};
+  for (const step of done) if (step[side].learned) learned[step[side].learned.line] = step[side].learned;
+
+  const person = learned["Left over"];
+  const leftOver = make("p", "", "left-over");
+  if (person) leftOver.append(make("b", person.sum, "exposed"), `${person.text} is left over.`);
+  else leftOver.append(make("b", "Nobody is singled out."), done.at(-1)?.[side].message ?? "");
+
+  const parts = [table, leftOver];
+  if (current === "pairs") {
+    const card = make("dl", "", "card");
+    for (const name of LINES) {
+      const fact = learned[name];
+      const line = make("div");
+      line.append(make("dt", name), make("dd", fact?.text, "exposed"), make("dd", fact?.sum));
+      card.append(line);
+    }
+    parts.push(card);
+  }
+  section.replaceChildren($("h2", section), ...parts);
+}
+
+function drawReplay() {
+  const steps = demo[current];
+  const step = steps[asked - 1];
+  $("#replay").classList.toggle("three", current === "three");
+  $("#next").textContent = asked === steps.length ? "Start again" : "Next question";
+  $("#switch").textContent = current === "pairs" ? "Three questions" : "Pairs of questions";
+  $("#now").textContent = step
+    ? joined(`Question ${asked} of ${steps.length}. ${step.question} ${step.note}`)
+    : "Both sides get the same questions in the same order.";
+  for (const section of document.querySelectorAll("[data-side]")) drawSide(section, steps);
+  if (step) $("#now").append(make("span",
+    ` Left side, ${step.simple.count ?? NO_COUNT}. Right side, ${step.tenfence.count ?? NO_COUNT}.`, "spoken"));
+}
+
+$("#next").addEventListener("click", () => {
+  asked = asked === demo[current].length ? 0 : asked + 1;
+  drawReplay();
+});
+$("#switch").addEventListener("click", () => {
+  current = current === "pairs" ? "three" : "pairs";
+  asked = 0;
+  drawReplay();
+});
+
+// Which screen to show
+
+function showScreen() {
+  const replay = Boolean(demo) && location.hash === "#replay";
+  $("#replay").hidden = !replay;
+  $("#ask").hidden = replay;
+  for (const link of document.querySelectorAll("nav a")) {
+    link.toggleAttribute("aria-current", link.hash === (replay ? "#replay" : "#ask"));
+  }
+  scrollTo(0, 0);
+}
+
+async function begin() {
+  const response = await fetch("/demo/attack");  // 404 unless the server runs with --demo
+  if (response.ok) {
+    demo = await response.json();
+    $("#min-count").textContent = demo.min_count;
+    $("#replay-link").hidden = false;
+    drawReplay();
+  }
+  showScreen();
+  await showHistory();
+}
+addEventListener("hashchange", showScreen);
+begin();
+</script>
+</body>
+</html>
