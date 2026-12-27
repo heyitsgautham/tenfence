@@ -15,6 +15,7 @@ We blanked 70 end dates that came before the start, and 2,144 ECG recordings sto
 We fixed 25,546 unit labels.
 Half are total protein marked g/dL with values of 60 to 80, which only fit g/L.
 Trust that label, and 177 patients with diabetes have a protein above 7.5. Fix it, and 153 do.
+Every lab and drug in this data is on our lists, and no drug has a name and a code that disagree.
 `out/report.md` lists every rule for bad rows, with its reason and row count, and the 9 patients whose rare race became "other".
 
 **Hide.**
@@ -72,7 +73,8 @@ A study closes after 15 answers or 40 refusals.
 ## AI log
 
 Gautham Krishna led.
-He chose the problem, approved the design and had three other models judge it.
+He chose the problem, and had the full guard built when the brief asked only for a paragraph.
+He had three other models judge it.
 When he cut their instructions to a few lines, they found bugs that every earlier review had missed.
 He also asked for a check against 123 public entries, which exposed an age leak, and he rejected the first version of the one page as unreadable.
 

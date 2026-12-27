@@ -52,7 +52,7 @@ The run writes three files to `out/`:
 
 A line with a broken quote stops the run and names the file and the line, because we can't tell where the next rows begin.
 Dates must start with YYYY-MM-DD. We reject a row dated 01/05/2016, because that could be two different days.
-The secret key and the record of past questions sit in `.tenfence/`.
+The secret key and the record of past questions sit in `.tenfence/`, beside `out/`, so the guard remembers whichever folder you run it from.
 
 ### Which rules move the answer
 
