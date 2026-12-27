@@ -2,9 +2,9 @@
 
 Tenfence reads four raw patient files, cleans them, hides who the patients are, and saves the result in one private store.
 Researchers can only ask it "how many patients", and they never see a record.
-It refuses a count when that count points to fewer than 10 people, alone or when added to and subtracted from the counts it already gave.
+It refuses a count when that count points to fewer than 10 people, alone or when added to and subtracted from the counts it already gave in the same study.
 
-![The same twelve questions on both sides. The left side uses only the under-10 rule, and 66 - 65 = 1 gives away one woman, her age and two illnesses. The right side is Tenfence, which gives nothing away.](docs/attack-replay.png)
+![The same twelve questions on both sides. The left side uses only the under-10 rule, and 66 - 65 = 1 gives away one woman, her age and two illnesses. The right side is Tenfence, where no count singles her out.](docs/attack-replay.png)
 
 Both sides get the same questions in this replay.
 On the left, every count is 10 or more, and still two of them single out one person.
@@ -14,7 +14,7 @@ All patients are synthetic.
 
 ## Set it up
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which also fetches Python 3.12 if you don't have it.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which also fetches a suitable Python if you don't have 3.12 or later.
 
 ```sh
 git clone https://github.com/heyitsgautham/tenfence.git
@@ -31,7 +31,7 @@ Git ignores that folder.
 uv run tenfence run --data data/coherent-clinical-data-csv
 ```
 
-It took about 9 seconds on a MacBook, and it prints this:
+It took under 10 seconds on a MacBook, and it prints this:
 
 ```text
 Rows      patients  conditions  medications  observations
@@ -56,15 +56,17 @@ The run writes three files to `out/`:
 | File | What it holds |
 |---|---|
 | `clean.duckdb` | The clean store. It stays with the data owner |
-| `report.md` | Every cleaning rule, why we have it, and how many rows it changed |
-| `row_log.csv` | One line for each row we rejected, removed, repaired or blanked, with the reason and never the value |
+| `report.md` | Every rule for bad rows, why we have it, and how many rows it changed |
+| `row_log.csv` | One line each time a rule for bad rows rejected, removed, repaired or blanked something, with the rule's name and never the value |
 
+A line with a broken quote stops the run and names the file and the line, because we can't tell where the next rows begin.
 The secret key and the record of past questions sit in `.tenfence/`.
 
 ### With pip
 
 This needs Python 3.12 or later.
 Run these inside the cloned folder, and drop `uv run` from every other command on this page.
+For the tests, run `pip install pytest==9.2.0 httpx==0.29.0` first.
 
 ```sh
 python3.12 -m venv .venv
@@ -92,10 +94,10 @@ uv run tenfence run --data sample --out out-sample
 | `uv run tenfence break` | Feeds in 16 bad inputs and shows the expected and the actual response to each |
 | `uv run tenfence verify --data data/coherent-clinical-data-csv` | Counts again with a second program that shares no code, and compares |
 | `uv run tenfence attack` | Runs the attack from the picture on made-up patients, as text |
-| `uv run tenfence serve` | Starts the question page and the API on `http://127.0.0.1:8000` |
+| `uv run tenfence serve` | Starts the question page and the API on `http://127.0.0.1:8000`. Add `--port 8100` to use another port |
 | `uv run tenfence serve --demo` | Adds the replay from the picture, on made-up patients |
 | `uv run tenfence serve --demo --synthetic-store out` | The same replay on your own store, as in the picture. Only for made-up patients |
-| `uv run pytest` | Runs the tests, which never need the real data |
+| `uv run pytest` | Runs the tests, which never need the hackathon data |
 
 `uv run tenfence run --help` lists the options, such as `--no-shift` to keep true dates.
 
@@ -126,6 +128,7 @@ Answer    229 patients
 Read the English sentence, because it says what the program understood.
 [questions/template.toml](questions/template.toml) shows every field.
 The codes, drug names and units it knows are in [tenfence/rules](tenfence/rules).
+`verify` has its own list of HbA1c units in [check/plain_check.py](check/plain_check.py), so an HbA1c unit that you add to `units.csv` needs the same edit there.
 `--study mine` starts a fresh record, so your earlier questions don't count against this one.
 
 The API takes the same question as JSON while `serve` is running:
@@ -161,13 +164,14 @@ Owner only, so don't share this part.
 A researcher sees only the first part, and every refusal has the same words.
 `--explain` is for the owner at the command line, and the web page and API don't have it.
 
-- "Men" is refused after "women", because the total minus the women already gives the men.
+- "Men" is refused once the total and "women" are out, because the total minus the women already gives the men.
 - A question that nobody or almost everybody fits is refused too.
 - A folder with fewer than 20 patients can't get an answer, because both the group and the people outside it must be at least 10.
 - A study closes after 15 answers or 40 refusals. Old questions still get their old reply, and `--study NAME` starts a new study.
-- If `run` refuses the research question on your folder, `verify` still says whether both programs agree, without showing the number.
+- If `run` refuses the research question on your folder, `verify` still says whether both programs agree. It hides the number only when it is under 10, so keep its output to yourself.
 
-The three limits are in [tenfence/rules/settings.toml](tenfence/rules/settings.toml).
+The web page and the API reply only at whole seconds, one count at a time, so the speed of a refusal says little about the reason.
+The limits are in [tenfence/rules/settings.toml](tenfence/rules/settings.toml).
 Use `run` again after you change the 10.
 
 ## Exit codes
@@ -175,7 +179,7 @@ Use `run` again after you change the 10.
 | Code | Meaning |
 |---:|---|
 | 0 | Answered, or done |
-| 2 | Bad input or a failed check. A failed `run` leaves the old `out/` as it was |
+| 2 | Bad input or a failed check. A `run` that fails a check leaves the old `out/` as it was. If only the question stops, because the rules changed after earlier answers, the new `out/` is already in place |
 | 3 | The count was refused, or the study is closed |
 
 ## What is in the folder
