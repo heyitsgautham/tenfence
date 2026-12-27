@@ -124,7 +124,8 @@ def test_both_programs_agree_on_50_random_folders(tmp_path, research_question, s
         "unreadable_line", "repeated_row", "patient_id_reused", "birth_date_unusable",
         "unknown_patient", "start_missing", "date_missing", "date_impossible", "date_in_future",
         "date_before_birth", "value_missing", "value_not_a_number", "unit_missing", "unit_unknown",
-        "value_out_of_range", "unit_label_fixed", "unit_converted", "text_withheld",
+        "value_out_of_range", "unit_label_fixed", "unit_converted", "unit_assumed",
+        "text_withheld",
     }
 
 
@@ -151,6 +152,10 @@ def test_both_programs_know_the_same_metformin_names_and_codes():
 @pytest.mark.parametrize("change", [
     {"TYPE": "Numeric"}, {"TYPE": "text"}, {"VALUE": "+6.5"}, {"VALUE": "6."},
     {"VALUE": "\u20036.5"},
+    {"VALUE": "00000006.5"}, {"VALUE": "5.7000000000000001"}, {"VALUE": "5.7000000000000003"},
+    {"VALUE": "5.70000000000001"}, {"VALUE": "20.0000000000000001"}, {"VALUE": "0" * 400 + "6.5"},
+    {"UNITS": ""}, {"UNITS": "NULL"}, {"UNITS": "", "VALUE": "48"},
+    {"UNITS": "mmol/mol", "VALUE": "00000048"},
     {"TYPE": "text", "VALUE": "high"}, {"TYPE": "other"}, {"VALUE": "1e1"}, {"VALUE": "."},
     {"DATE": "2015-06-01T25:99:00Z"}, {"DATE": "2015-06-01 in the morning"},
     {"DATE": "2015-06-01T"},
@@ -176,6 +181,39 @@ def test_both_programs_agree_on_an_odd_drug(change, tmp_path, research_question,
     agree(files, tmp_path, research_question, settings)
 
 
+@pytest.mark.parametrize("column, number, code, answer", [
+    ("DRIVERS", "S9900001", "9900001", 0),
+    ("PASSPORT", "X12X", "12", 0),
+    ("SSN", "99-00-001", "9900001", 0),
+    ("Id", "local-21", "21", 0),
+    ("DRIVERS", "S9900001", "9900002", 1),
+    ("DRIVERS", "S314076", "314076", 1),  # a listed code stays a code
+])
+def test_both_programs_refuse_an_id_number_as_a_drug_code(
+        column, number, code, answer, tmp_path, research_question, settings):
+    files = one_patient()
+    files["patients"][0][column] = number
+    if column == "Id":
+        for name in ["conditions", "medications", "observations"]:
+            files[name][0]["PATIENT"] = number
+    files["medications"][0]["CODE"] = code
+    agree(files, tmp_path, research_question, settings, answer)
+
+
+def test_both_programs_keep_capitals_apart_unless_the_id_is_a_uuid(
+        tmp_path, research_question, settings):
+    files = one_patient()
+    # Two people whose IDs differ only in capitals. Neither counts, but merged they would.
+    for patient, number in [("local-21", 2), ("LOCAL-21", 3)]:
+        add_patient(files, number, "1975-01-01")
+        files["patients"][-1]["Id"] = patient
+        add_condition(files, patient, DIABETES, "2014-01-01")
+    add_drug(files, "local-21", METFORMIN, "2015-03-10")
+    add_result(files, "LOCAL-21", HBA1C, "2015-06-01", "6.5", "%")
+    files["observations"][0]["PATIENT"] = files["observations"][0]["PATIENT"].upper()
+    agree(files, tmp_path, research_question, settings, answer=1)
+
+
 def one_patient():
     """Return the files of one patient who counts."""
     files = no_files()
@@ -186,11 +224,13 @@ def one_patient():
     return files
 
 
-def agree(files, tmp_path, question, settings):
+def agree(files, tmp_path, question, settings, answer=None):
     (tmp_path / "data").mkdir()
     write(tmp_path / "data", files)
     ours, theirs = both_programs(tmp_path / "data", tmp_path / "out", question, settings)
     assert ours == theirs
+    if answer is not None:
+        assert theirs[0] == answer
 
 
 def test_no_code_holds_the_answer():

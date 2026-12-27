@@ -23,11 +23,13 @@ BRANDS = re.compile(
     r"|synjardy|trijardy|velmetia|vipdomet|vokanamet|xigduo|zituvimet)\b"
 )
 # The RxNorm codes of metformin and of every product with it, as listed on 27 Dec 2026.
-# They count only when the name is blank or is no drug in the shipped list, which is data, not code.
+# They count only when the name is blank or is no drug in the shipped list.
 METFORMIN_CODES = set((Path(__file__).parent / "metformin_codes.txt").read_text("utf-8").split())
-DRUG_LIST = Path(__file__).parents[1] / "tenfence" / "rules" / "drugs.csv"
+RULES = Path(__file__).parents[1] / "tenfence" / "rules"  # the shipped lists are data, not code
 
-NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)")
+# At most 7 digits before the point, not counting zeros in front.
+NUMBER = re.compile(r"[+-]?0*([0-9]{1,7}\.?[0-9]*|\.[0-9]+)")
+UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 TIME = re.compile(  # nothing, or a time of day such as T08:30, " 08:30:00.5" or T08:30:00Z
     r"([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?"
@@ -68,6 +70,11 @@ def is_utf8(text: str) -> bool:
     return True
 
 
+def patient_id(text: str) -> str:
+    """Ignore capitals in a UUID only, because local-21 and LOCAL-21 can be two people."""
+    return text.lower() if UUID.fullmatch(text) else text
+
+
 def real_date(text: str, as_of: date) -> date | None:
     """Return the calendar date as written, or None if it is impossible or in the future."""
     if not DATE.fullmatch(text[:10]) or not TIME.fullmatch(text[10:]):
@@ -87,17 +94,28 @@ def event_date(text: str, birth: date | None, as_of: date) -> date | None:
     return day
 
 
-def hba1c_percent(value: str, unit: str) -> Decimal | None:
+def hba1c_percent(value: str, unit: str) -> float | None:
     """Return an HbA1c in %, or None if the number, the unit or the size of it is wrong."""
     if not NUMBER.fullmatch(value):
         return None
-    number = Decimal(value)
-    if unit == "%" and 2 <= number <= 20:
+    number = float(value)
+    # The brief says HbA1c is measured in %, so a blank unit means %.
+    if unit.lower() in ("%", "", "null") and 2 <= number <= 20:
         return number
     if unit.lower() == "mmol/mol" and 10 <= number <= 195:
-        percent = number * Decimal("0.09148") + Decimal("2.152")
-        return percent.quantize(Decimal("0.1"), ROUND_HALF_UP)
+        percent = Decimal(value) * Decimal("0.09148") + Decimal("2.152")
+        return float(percent.quantize(Decimal("0.1"), ROUND_HALF_UP))
     return None
+
+
+def digits(text: str) -> str:
+    return re.sub("[^0-9]", "", text)
+
+
+def shipped(name: str, column: str) -> set[str]:
+    """Return one column of a shipped list."""
+    with open(RULES / f"{name}.csv", encoding="utf-8", newline="") as file:
+        return {row[column] for row in csv.DictReader(file)}
 
 
 def plain_words(text: str) -> str:
@@ -122,26 +140,31 @@ def check(folder: Path, as_of: date) -> tuple[int, dict[str, int]]:
     counts = {}
 
     births = {}  # every known patient, with None for a birth date we can't use
-    for patient, birth in read(folder, "patients", ["Id", "BIRTHDATE"], counts):
-        if patient and patient.lower() not in births:
-            births[patient.lower()] = real_date(birth, as_of)
+    identifiers = set()  # the digits of every ID number, which must not pass as a drug code
+    columns = ["Id", "BIRTHDATE", "SSN", "DRIVERS", "PASSPORT"]
+    for patient, birth, *numbers in read(folder, "patients", columns, counts):
+        identifiers |= {digits(number) for number in [patient, *numbers]}
+        if patient and patient_id(patient) not in births:
+            births[patient_id(patient)] = real_date(birth, as_of)
 
     diabetic = set()
     for patient, code, start in read(folder, "conditions", ["PATIENT", "CODE", "START"], counts):
-        patient = patient.lower()
+        patient = patient_id(patient)
         if patient in births and code == DIABETES:
             # A blank date still counts, because the question takes a diagnosis from any date.
             if not start or event_date(start, births[patient], as_of):
                 diabetic.add(patient)
 
-    with open(DRUG_LIST, encoding="utf-8", newline="") as file:
-        drug_names = [plain_words(row["word"]) for row in csv.DictReader(file)
-                      if not row["word"].isdigit()]
+    drugs = shipped("drugs", "word")
+    drug_names = [plain_words(word) for word in drugs if not word.isdigit()]
+    known_codes = drugs.union(*(shipped(name, "code") for name in ["diagnoses", "units", "texts"]))
     first_start = {}
     columns = ["PATIENT", "CODE", "DESCRIPTION", "START"]
     for patient, code, drug, start in read(folder, "medications", columns, counts):
-        patient = patient.lower()
+        patient = patient_id(patient)
         if patient not in births or not re.fullmatch(r"[0-9]{1,7}", code):
+            continue
+        if code in identifiers and code not in known_codes:
             continue
         if is_metformin(drug, code, drug_names):
             day = event_date(start, births[patient], as_of)
@@ -151,13 +174,13 @@ def check(folder: Path, as_of: date) -> tuple[int, dict[str, int]]:
     high_later = set()
     columns = ["PATIENT", "CODE", "DATE", "TYPE", "VALUE", "UNITS"]
     for patient, code, when, kind, value, unit in read(folder, "observations", columns, counts):
-        patient = patient.lower()
+        patient = patient_id(patient)
         # TYPE is only a hint, so an HbA1c typed "text" still counts when its value is a number.
         if code != HBA1C or kind.lower() not in ("numeric", "text") or patient not in first_start:
             continue
         day = event_date(when, births[patient], as_of)
         percent = hba1c_percent(value, unit)
-        if day and day > first_start[patient] and percent and percent > Decimal("5.7"):
+        if day and day > first_start[patient] and percent and percent > 5.7:
             high_later.add(patient)
 
     adults = {patient for patient, day in first_start.items()

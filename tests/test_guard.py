@@ -172,6 +172,19 @@ def test_a_known_limit_refusals_and_a_total_can_give_two_groups_away():
     assert check(EVERYONE, [], women | men, 10) is None
 
 
+def test_a_known_limit_a_total_of_10_can_cover_2_people():
+    """The guard does not stop this. It is written down as a limit.
+
+    Person 200 has all eight conditions and person 201 has four. The eight counts minus "any of the
+    eight" count them 7 and 3 more times, so the total is 10.
+    """
+    conditions = [people((20 * i, 20 * i + 20)) | people((200, 202 if i < 4 else 201)) for i in range(8)]
+    groups = [*conditions, frozenset().union(*conditions)]
+    for number, group in enumerate(groups):
+        assert check(EVERYONE, groups[:number], group, 10) is None
+    assert sum(map(len, conditions)) - len(groups[-1]) == 10
+
+
 def test_more_mixes_than_we_can_try_are_refused(monkeypatch):
     groups = [people((0, 100)), people((50, 150))]
     assert check(EVERYONE, groups, people((25, 125)), 10) is None
