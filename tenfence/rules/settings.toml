@@ -1,3 +1,4 @@
 min_count = 10     # no answer may point to fewer people than this
 max_answers = 15   # new answers one study may get
 max_refusals = 40  # refusals one study may get
+min_reply_seconds = 1.0  # the web API replies only at whole steps of this, so its speed says little

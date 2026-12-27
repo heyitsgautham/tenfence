@@ -24,7 +24,6 @@ from tenfence.settings import KEY, LEDGER, PACKAGE, QUESTIONS, REPO, Stop, load_
 from tenfence.store import open_store
 
 DONE, FAILED, REFUSED = 0, 2, 3
-PORT = 8000
 RESEARCH_QUESTION = QUESTIONS / "metformin.toml"
 
 
@@ -75,12 +74,12 @@ def serve(args) -> int:
     demo = attack(args.synthetic_store, settings) if args.demo else None
     try:
         # Open the port here, because uvicorn's own message for a busy port is turned off below.
-        port = socket.create_server(("127.0.0.1", PORT))
+        port = socket.create_server(("127.0.0.1", args.port))
     except OSError:
-        raise Stop(f"Port {PORT} is already in use. Stop the other program and try again.")
+        raise Stop(f"Port {args.port} is already in use. Pick another one with --port.")
     with port, open_store(args.out, settings) as con:
         app = make_app(con, args.study, LEDGER, settings, demo)
-        print(f"Tenfence is on http://127.0.0.1:{PORT}. Press Ctrl+C to stop.", flush=True)
+        print(f"Tenfence is on http://127.0.0.1:{args.port}. Press Ctrl+C to stop.", flush=True)
         # No access log, because it keeps requests, and no error log, because it quotes values.
         config = uvicorn.Config(app, access_log=False, log_level="critical")
         uvicorn.Server(config).run(sockets=[port])
@@ -150,6 +149,12 @@ def study_name(text: str) -> str:
     return text
 
 
+def port_number(text: str) -> int:
+    if not text.isdecimal() or not 1 <= int(text) <= 65535:
+        raise argparse.ArgumentTypeError("use a number from 1 to 65535")
+    return int(text)
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tenfence", description="Private patient counts.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
@@ -185,6 +190,7 @@ def make_parser() -> argparse.ArgumentParser:
 
     added = command("serve", serve, "Start the web page and API on this computer.")
     add_store(added)
+    added.add_argument("--port", type=port_number, default=8000, help="default 8000")
     added.add_argument("--demo", action="store_true", help="add the split-screen attack")
     add_attack_store(added)
 

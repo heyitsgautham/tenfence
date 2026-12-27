@@ -44,7 +44,8 @@ def date_rules(column: str) -> list[Rule]:
     """Return the rules for the date in a START or DATE column, which SQL below calls day."""
     return [
         Rule("date_impossible", "rejected", column, f"{column} IS NOT NULL AND day IS NULL",
-             "No such day or time exists, or the format is not YYYY-MM-DD, so the row is damaged."),
+             "No such day or time exists, or it is before 1900, or the format is not YYYY-MM-DD, "
+             "so we treat the row as damaged."),
         Rule("date_in_future", "rejected", column, "day > as_of()", "It can't have happened yet."),
         Rule("date_before_birth", "rejected", column, "day < birth",
              "It can't have happened before the patient was born."),
@@ -107,11 +108,12 @@ RULES = {
         Rule("unit_unknown", "rejected", "UNITS", "finding = 'unit_unknown'",
              "units.csv has no way to convert this unit for this lab."),
         Rule("value_out_of_range", "rejected", "VALUE", "finding = 'value_out_of_range'",
-             "No living person has this number in this unit, and we can't tell which part is wrong."),
+             "The number is outside the widest range we accept in this unit, and we can't tell which "
+             "part is wrong."),
         Rule("type_fixed", "repaired", "TYPE", "kind <> lower(TYPE)",
              "units.csv lists this lab as a number, so the type is wrong and not the value."),
         Rule("unit_label_fixed", "repaired", "UNITS", "finding = 'unit_label_fixed'",
-             "The number is impossible in its unit and fits exactly one other unit of this lab."),
+             "The number is outside our range for its unit and fits exactly one other unit of this lab."),
         Rule("unit_converted", "repaired", "VALUE", "finding = 'unit_converted'",
              "The number was in another unit, so we converted it to the lab's standard unit."),
         Rule("text_withheld", "withheld", "VALUE",

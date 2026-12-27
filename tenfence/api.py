@@ -1,6 +1,9 @@
 """The web page and its routes."""
 
+from math import ceil
 from pathlib import Path
+from threading import Lock
+from time import monotonic, sleep
 
 from fastapi import Body, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,11 +23,24 @@ def invalid(problem: str, code: int) -> JSONResponse:
     return JSONResponse({"status": "invalid", "problems": [problem]}, code)
 
 
+def wait_for_step(started: float, step: float) -> None:
+    """Sleep until a whole number of steps has passed since the start.
+
+    Rule 3 of the guard stops early for some refusals, and an even time hides which ones.
+    """
+    if step:
+        took = monotonic() - started
+        sleep(max(1, ceil(took / step)) * step - took)
+
+
 def make_app(
     con, study: str, ledger_path: Path, settings: Settings, demo: dict | None = None
 ) -> FastAPI:
     """Return the web app, which has /demo/attack only when demo holds the attack steps."""
     app = FastAPI(title="Tenfence")
+    # One count at a time, waiting included. Otherwise a second request, or the list in /asked, could
+    # show when the first count was really done.
+    turn = Lock()
     # Refuse other host names, so a website can't point its own name at this computer and read counts.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/fonts", StaticFiles(directory=PACKAGE / "fonts"))
@@ -41,12 +57,18 @@ def make_app(
     def page():
         return FileResponse(PACKAGE / "page.html")
 
-    # These are plain functions and not async, so a slow count never blocks another request.
+    # These are plain functions and not async, so a slow count never freezes the page.
+    # Another count waits for its turn.
     @app.post("/count")
     def count(question: dict = Body(examples=[read_file(QUESTIONS / "metformin.toml")])):
-        # A cursor per request, because one DuckDB connection is not safe across threads.
-        with con.cursor() as cursor:
-            reply = vars(ask(question, cursor, study, ledger_path, settings)).copy()
+        with turn:
+            started = monotonic()
+            try:
+                # A cursor per request, because one DuckDB connection is not safe across threads.
+                with con.cursor() as cursor:
+                    reply = vars(ask(question, cursor, study, ledger_path, settings)).copy()
+            finally:  # errors wait too, and the ledger's lock is already free here
+                wait_for_step(started, settings.min_reply_seconds)
         if reply["status"] == "answered":
             del reply["message"]
         return reply
@@ -54,10 +76,10 @@ def make_app(
     @app.get("/asked")
     def asked():
         """The questions this study already asked, newest first, for the page's list."""
-        with con.cursor() as cursor:
+        with turn, con.cursor() as cursor:
             dataset_id, _ = store_info(cursor)
-        with open_ledger(ledger_path) as db:
-            saved = saved_questions(db, study, dataset_id)
+            with open_ledger(ledger_path) as db:
+                saved = saved_questions(db, study, dataset_id)
         # A calendar question may be older than a rebuild with shifted dates. Nothing is counted
         # here, so read it as if dates were not shifted.
         past = [

@@ -1,4 +1,4 @@
-"""The 26 people who each test one rule of the research question, plan section 7.2."""
+"""The 26 people who test the age, diabetes, cutoff and date rules of the research question."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ from tenfence.madeup import (
     add_result, no_files, write,
 )
 
-# What makes each edge person differ from person 1, in the order of the plan's table.
+# What makes each edge person differ from person 1, who takes metformin at 40 and has a high result after it.
 # "starts" are metformin dates, and "tests" are HbA1c results as (date, value, unit).
 EDGE_PEOPLE = [
     {},

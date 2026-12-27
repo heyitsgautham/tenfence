@@ -1,6 +1,9 @@
-"""The web routes, plan section 6.3, and the attack that the replay shows."""
+"""The web routes, and the attack that the replay shows."""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from threading import Thread
 
 import pytest
 from fastapi.testclient import TestClient
@@ -95,6 +98,48 @@ def test_changed_rules_reach_the_reader(client, monkeypatch):
     monkeypatch.setattr(api, "ask", stop)
     reply = client.post("/count", json=WOMEN)
     assert (reply.status_code, reply.json()) == (409, {"status": "stopped", "message": "The rules changed."})
+
+
+@pytest.mark.parametrize("took, total", [(0.0, 1), (0.07, 1), (0.99, 1), (1.2, 2), (2.5, 3)])
+def test_every_count_takes_whole_steps_and_waits_outside_the_lock(
+        took, total, tiny_store, tmp_path, settings, monkeypatch):
+    now, waits, ledger = [100.0], [], tmp_path / "ledger.db"
+    real_ask = api.ask
+
+    def slow_ask(*args):
+        now[0] += took
+        return real_ask(*args)
+
+    def sleep(seconds):
+        waits.append(seconds)
+        with sqlite3.connect(ledger, timeout=0) as db:
+            db.execute("BEGIN IMMEDIATE")  # fails if the request still holds the lock
+
+    monkeypatch.setattr(api, "ask", slow_ask)
+    monkeypatch.setattr(api, "monotonic", lambda: now[0])
+    monkeypatch.setattr(api, "sleep", sleep)
+    app = api.make_app(tiny_store, "main", ledger, replace(settings, min_reply_seconds=1.0))
+    reply = TestClient(app, base_url="http://127.0.0.1").post("/count", json=WOMEN)
+    assert reply.json()["status"] == "refused"
+    assert took + sum(waits) == pytest.approx(total)
+
+
+def test_asked_waits_for_a_held_reply(tiny_store, tmp_path, settings, monkeypatch):
+    # Without this, a new line in /asked would show how long the count really took.
+    app = api.make_app(tiny_store, "main", tmp_path / "ledger.db", replace(settings, min_reply_seconds=1.0))
+    client = TestClient(app, base_url="http://127.0.0.1")
+    lists = []
+    reader = Thread(target=lambda: lists.append(client.get("/asked").json()["asked"]))
+
+    def sleep(seconds):
+        reader.start()
+        reader.join(timeout=0.3)
+        assert lists == []
+
+    monkeypatch.setattr(api, "sleep", sleep)
+    assert client.post("/count", json=WOMEN).status_code == 200
+    reader.join(timeout=10)
+    assert len(lists[0]) == 1
 
 
 def test_requests_at_once(client):

@@ -277,7 +277,7 @@ def only_kind(block, values: dict, where: str, kinds: tuple[str, ...], problems:
 
 
 def key(question: Question) -> str:
-    """Return the same text for two questions that mean the same thing."""
+    """Return the same text for questions that differ only in order, repeats or defaults written out."""
     # Leave out fields at their default, so adding a new field later keeps the old keys.
     def filled(block):
         return {field.name: getattr(block, field.name) for field in fields(block)

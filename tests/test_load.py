@@ -1,4 +1,4 @@
-"""Reading the raw files, plan section 5.1."""
+"""Reading the raw files."""
 
 import csv
 

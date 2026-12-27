@@ -1,4 +1,4 @@
-"""The cleaning rules, plan sections 5.2 to 5.7."""
+"""The cleaning rules, on small folders with one odd row each."""
 
 from decimal import Decimal
 
@@ -207,6 +207,11 @@ def test_a_known_lab_is_a_number_whatever_its_type_says(tmp_path):
     assert con.execute("SELECT number, text_value FROM clean_observations").fetchall() == [(6.5, None)]
     assert con.execute("SELECT position, rule FROM row_log ORDER BY ALL").fetchall() == [
         (1, "type_fixed"), (2, "type_unknown"), (3, "value_not_a_number")]
+
+
+def test_the_reason_for_an_impossible_date_names_the_year_1900():
+    rules = [rule for file in RULES.values() for rule in file if rule.name == "date_impossible"]
+    assert len(rules) == 3 and all("before 1900" in rule.why for rule in rules)
 
 
 def test_only_listed_texts_stay_however_many_share_them(tmp_path):

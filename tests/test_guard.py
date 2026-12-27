@@ -1,4 +1,4 @@
-"""The three refusal rules, plan section 5.12."""
+"""The three refusal rules."""
 
 import random
 import time

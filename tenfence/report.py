@@ -91,7 +91,8 @@ def write(
         "The first rule that rejects or removes a row wins, so each row is counted there once.",
         "A kept row can have more than one repair.",
         f"`{LOG_FILE}` lists every row.",
-        "The limits behind `value_out_of_range`, each with its source, are in `rules/units.csv`.", "",
+        "The limits behind `value_out_of_range` are in `rules/units.csv`, each with its source or a note "
+        "that it is our own.", "",
         *rules, "",
         "## Counted and left as they are", "", *counted, "",
         "## Checks", "",

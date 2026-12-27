@@ -41,7 +41,8 @@ def check(
 ) -> Finding | None:
     """Return the first rule that refuses the new set, or None if it is safe to answer."""
     groups = [everyone, *answered, new]
-    # Work out all three rules every time, so an early exit doesn't make some refusals faster.
+    # Work out all three rules every time, so the time says less about which one fired.
+    # Rule 3 can still stop early, so the web API also evens out its reply times.
     findings = [rule(groups, min_count) for rule in (small_group, near_repeat, adds_up)]
     return next((finding for finding in findings if finding), None)
 

@@ -48,6 +48,21 @@ def test_only_the_demo_attacks_another_store(capsys):
     assert "needs --demo" in capsys.readouterr().err
 
 
+def test_serve_uses_the_port_it_is_given(monkeypatch, capsys):
+    asked = []
+
+    def busy(address):
+        asked.append(address)
+        raise OSError
+
+    monkeypatch.setattr(cli.socket, "create_server", busy)
+    assert cli.main(["serve", "--port", "8123"]) == cli.main(["serve"]) == 2
+    assert asked == [("127.0.0.1", 8123), ("127.0.0.1", 8000)]
+    assert "Port 8123 is already in use" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        cli.main(["serve", "--port", "70000"])
+
+
 def test_sample_never_writes_into_a_folder_with_files(tmp_path):
     (tmp_path / "patients.csv").write_text("keep me")
     assert cli.main(["sample", str(tmp_path)]) == 2
@@ -72,10 +87,14 @@ def test_exit_code_follows_the_reply(capsys):
 
 
 def test_settings_must_be_whole_numbers_above_0(tmp_path):
-    assert load_settings() == Settings(10, 15, 40)
+    assert load_settings() == Settings(10, 15, 40, 1.0)
     path = tmp_path / "settings.toml"
-    for text in ["", "min_count = 0\nmax_answers = 1\nmax_refusals = 1",
-                 "min_count = true\nmax_answers = 1\nmax_refusals = 1", "min_count ="]:
+    good = "min_count = 1\nmax_answers = 1\nmax_refusals = 1\nmin_reply_seconds = 0"
+    path.write_text(good)
+    assert load_settings(path) == Settings(1, 1, 1, 0)
+    for text in ["", "min_count =", good.replace("min_count = 1", "min_count = 0"),
+                 good.replace("min_count = 1", "min_count = true"),
+                 good.replace("seconds = 0", "seconds = -1"), good.replace("seconds = 0", "seconds = nan")]:
         path.write_text(text)
         with pytest.raises(Stop):
             load_settings(path)

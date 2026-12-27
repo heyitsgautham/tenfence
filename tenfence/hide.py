@@ -35,7 +35,7 @@ def read_key(path: Path) -> bytes:
 def made_up_id(key: bytes, kind: str, raw: str, shift: bool = True) -> str:
     """Return the made-up ID for one raw ID, such as P-1f2e... for kind "patient".
 
-    A store with true dates gets other IDs, so nobody can join it to the shifted one and see the shift.
+    A store with true dates gets other IDs, so the IDs alone can't join it to the shifted one.
     """
     text = f"{kind}|{raw}" if shift else f"{kind}|{raw}|true dates"
     code = hmac.new(key, text.encode(), "sha256").hexdigest()

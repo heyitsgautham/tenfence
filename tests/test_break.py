@@ -1,4 +1,4 @@
-"""The bad inputs, plan section 7.4, and proof that `verify` and `break` can fail."""
+"""The bad inputs, and proof that `verify` and `break` can fail."""
 
 import plain_check
 import pytest

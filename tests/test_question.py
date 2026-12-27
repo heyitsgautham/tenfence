@@ -1,4 +1,4 @@
-"""Checking questions, reading them back, and matching patients, plan section 6.2."""
+"""Checking questions, reading them back, and matching patients."""
 
 import json
 from datetime import date

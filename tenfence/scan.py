@@ -1,5 +1,6 @@
-"""Checks that nothing we publish holds a raw identifier.
+"""Checks the store and both text files for raw identifiers.
 
+The text files are not searched for a lone first name, surname or ZIP code.
 In the store, every text cell must be a made-up ID, a code, or a word from a shipped list.
 So a name, a birth date or any other raw text fails without a search for it.
 """

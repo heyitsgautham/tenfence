@@ -1,5 +1,6 @@
 """What several test files share."""
 
+from dataclasses import replace
 from datetime import date
 
 import duckdb
@@ -16,8 +17,8 @@ AS_OF = date(2026, 12, 27)  # fixed, so the tests give the same result on any da
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
-    """The shipped limits, 10, 15 and 40."""
-    return load_settings()
+    """The shipped limits, 10, 15 and 40, with no waiting before a reply."""
+    return replace(load_settings(), min_reply_seconds=0)
 
 
 @pytest.fixture

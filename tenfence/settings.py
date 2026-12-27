@@ -24,15 +24,16 @@ class Stop(Exception):
 
 @dataclass(frozen=True)
 class Settings:
-    """The three limits from rules/settings.toml."""
+    """The limits from rules/settings.toml."""
 
     min_count: int
     max_answers: int
     max_refusals: int
+    min_reply_seconds: float = 0
 
 
 def load_settings(path: Path = RULES / "settings.toml") -> Settings:
-    """Read the limits, and stop if one is missing, unknown or not a whole number above 0."""
+    """Read the limits, and stop if one is missing, unknown or out of range."""
     try:
         values = tomllib.loads(path.read_text("utf-8"))
     except tomllib.TOMLDecodeError as error:
@@ -40,7 +41,11 @@ def load_settings(path: Path = RULES / "settings.toml") -> Settings:
     names = Settings.__dataclass_fields__.keys()
     if values.keys() != names:
         raise Stop(f"{path.name} must set exactly these: {', '.join(names)}.")
-    for name, value in values.items():
+    seconds = values["min_reply_seconds"]
+    if type(seconds) not in (int, float) or not 0 <= seconds <= 60:  # this also stops nan
+        raise Stop(f"min_reply_seconds in {path.name} must be a number from 0 to 60.")
+    for name in names - {"min_reply_seconds"}:
+        value = values[name]
         # type() and not isinstance(), because Python counts true as the whole number 1.
         if type(value) is not int or value < 1:
             raise Stop(f"{name} in {path.name} must be a whole number above 0.")
