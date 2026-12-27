@@ -11,11 +11,15 @@ import tokenize
 import plain_check
 import pytest
 from conftest import AS_OF
+from edge_people import EDGE_PEOPLE
 
 from tenfence.build import build
 from tenfence.count import patients
 from tenfence.hide import made_up_id, read_key
-from tenfence.madeup import EDGE_PEOPLE, random_people, raw_id
+from tenfence.madeup import (
+    DIABETES, HBA1C, METFORMIN, add_condition, add_drug, add_patient, add_result, no_files,
+    random_people, raw_id, write,
+)
 from tenfence.question import parse
 from tenfence.settings import REPO, rule_rows
 from tenfence.store import open_store
@@ -23,13 +27,13 @@ from tenfence.store import open_store
 COUNTED = {1, 2, 5, 8, 10, 12, 14, 16, 17, 18, 21, 22, 23, 26}
 
 
-def matching(out, question, settings) -> set[int]:
+def matching(out, question, settings, shift=True) -> set[int]:
     """Return the numbers of the edge people whom the store counts."""
     key = read_key(out.parent / "key")
-    numbers = {made_up_id(key, "patient", raw_id("aaa", number)): number
+    numbers = {made_up_id(key, "patient", raw_id("aaa", number), shift): number
                for number in range(1, len(EDGE_PEOPLE) + 1)}
     with open_store(out, settings) as con:
-        return {numbers[patient] for patient in patients(con, parse(question, dates_shifted=True))}
+        return {numbers[patient] for patient in patients(con, parse(question, shift))}
 
 
 def test_edge_people_count_as_planned(edge_store, research_question, settings):
@@ -73,7 +77,7 @@ def test_shifting_dates_keeps_the_same_people(
     key = tmp_path / "key"
     key.write_bytes((edge_store.parent / "key").read_bytes())
     build(edge_folder, tmp_path / "out", key, AS_OF, False, settings)
-    assert matching(tmp_path / "out", research_question, settings) == COUNTED
+    assert matching(tmp_path / "out", research_question, settings, shift=False) == COUNTED
 
 
 @pytest.mark.parametrize("zone", ["Asia/Kolkata", "UTC", "America/New_York"])
@@ -135,20 +139,65 @@ def test_the_second_program_uses_only_the_standard_library():
     assert {name.split(".")[0] for name in names} <= sys.stdlib_module_names
 
 
-def test_both_programs_know_the_same_metformin_names():
+def test_both_programs_know_the_same_metformin_names_and_codes():
     listed = {row["word"] for row in rule_rows("drugs.csv")
               if "metformin" in row["generic"].split("|")}
-    assert listed
-    pattern = plain_check.METFORMIN.pattern
-    assert set(re.search(r"\((.*)\)", pattern)[1].split("|")) == listed
+    codes = {word for word in listed if word.isdigit()}
+    brands = re.search(r"\((.*)\)", plain_check.BRANDS.pattern)[1].split("|")
+    assert codes == plain_check.METFORMIN_CODES
+    assert set(brands) == listed - codes - {"metformin"}
+
+
+@pytest.mark.parametrize("change", [
+    {"TYPE": "Numeric"}, {"TYPE": "text"}, {"VALUE": "+6.5"}, {"VALUE": "6."},
+    {"VALUE": "\u20036.5"},
+    {"TYPE": "text", "VALUE": "high"}, {"TYPE": "other"}, {"VALUE": "1e1"}, {"VALUE": "."},
+    {"DATE": "2015-06-01T25:99:00Z"}, {"DATE": "2015-06-01 in the morning"},
+    {"DATE": "2015-06-01T"},
+    {"DATE": "2015-06-01T24:00:00Z"}, {"DATE": "2015-06-01 08:30"},
+    {"DATE": "2015-06-01T08:30:00.250+05:30"},
+])
+def test_both_programs_agree_on_an_odd_result(change, tmp_path, research_question, settings):
+    files = one_patient()
+    files["observations"][0] |= change
+    agree(files, tmp_path, research_question, settings)
+
+
+@pytest.mark.parametrize("change", [
+    {"DESCRIPTION": "MetforminHCl"}, {"DESCRIPTION": "Metformin500"},
+    {"DESCRIPTION": "metformin_er"},
+    {"DESCRIPTION": "Actoplus  Met"}, {"DESCRIPTION": "Zituvimet"}, {"DESCRIPTION": "Actos"},
+    {"DESCRIPTION": ""}, {"DESCRIPTION": "White tablet"}, {"DESCRIPTION": "", "CODE": "861025"},
+    {"DESCRIPTION": "", "CODE": "314076"}, {"CODE": "1"}, {"CODE": ""},
+])
+def test_both_programs_agree_on_an_odd_drug(change, tmp_path, research_question, settings):
+    files = one_patient()
+    files["medications"][0] |= change
+    agree(files, tmp_path, research_question, settings)
+
+
+def one_patient():
+    """Return the files of one patient who counts."""
+    files = no_files()
+    patient = add_patient(files, 1, "1975-01-01")
+    add_condition(files, patient, DIABETES, "2014-01-01")
+    add_drug(files, patient, METFORMIN, "2015-03-10")
+    add_result(files, patient, HBA1C, "2015-06-01", "6.5", "%")
+    return files
+
+
+def agree(files, tmp_path, question, settings):
+    (tmp_path / "data").mkdir()
+    write(tmp_path / "data", files)
+    ours, theirs = both_programs(tmp_path / "data", tmp_path / "out", question, settings)
+    assert ours == theirs
 
 
 def test_no_code_holds_the_answer():
-    # 66 is the answer on the real data, and 65 is the count just above the next cutoff.
+    # 66 is the answer on the real data, and 65 is the count at the next cutoff.
     paths = [path for folder in ["tenfence", "check"] for path in (REPO / folder).rglob("*.py")]
     assert paths
     for path in paths:
         with open(path, "rb") as file:
-            numbers = {token.string for token in tokenize.tokenize(file.readline)
-                       if token.type == tokenize.NUMBER}
-        assert not numbers & {"65", "66"}, path.name
+            words = {token.string.strip("\"'") for token in tokenize.tokenize(file.readline)}
+        assert not words & {"65", "66"}, path.name

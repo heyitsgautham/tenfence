@@ -21,4 +21,5 @@ jobs:
       - run: uv run tenfence attack
       - run: uv run tenfence sample sample
       - run: uv run tenfence run --data sample
+      - run: uv run tenfence ask questions/metformin.toml --explain
       - run: uv run tenfence verify --data sample

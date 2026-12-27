@@ -5,15 +5,7 @@ import random
 from datetime import date, timedelta
 from pathlib import Path
 
-HEADERS = {
-    "patients": "Id,BIRTHDATE,DEATHDATE,SSN,DRIVERS,PASSPORT,PREFIX,FIRST,LAST,SUFFIX,MAIDEN,"
-                "MARITAL,RACE,ETHNICITY,GENDER,BIRTHPLACE,ADDRESS,CITY,STATE,COUNTY,ZIP,LAT,LON,"
-                "HEALTHCARE_EXPENSES,HEALTHCARE_COVERAGE".split(","),
-    "conditions": "START,STOP,PATIENT,ENCOUNTER,CODE,DESCRIPTION".split(","),
-    "medications": "START,STOP,PATIENT,PAYER,ENCOUNTER,CODE,DESCRIPTION,BASE_COST,PAYER_COVERAGE,"
-                   "DISPENSES,TOTALCOST,REASONCODE,REASONDESCRIPTION".split(","),
-    "observations": "DATE,PATIENT,ENCOUNTER,CODE,DESCRIPTION,VALUE,UNITS,TYPE".split(","),
-}
+from tenfence.load import LAYOUT
 
 DIABETES = ("44054006", "Diabetes")
 PREDIABETES = ("15777000", "Prediabetes")
@@ -22,8 +14,11 @@ HEART_DISEASE = ("53741008", "Coronary Heart Disease")
 METFORMIN = ("860975", "24 HR Metformin hydrochloride 500 MG Extended Release Oral Tablet")
 COMBINED = ("861731", "Glipizide 2.5 MG / Metformin hydrochloride 250 MG Oral Tablet")
 LISINOPRIL = ("314076", "lisinopril 10 MG Oral Tablet")
+ODD_METFORMIN = [("861007", "MetforminHCl 500 MG"), ("861004", "Metformin1000"), ("861731", ""),
+                 ("860975", "White tablet"), ("861785", "Actoplus  Met")]
 HBA1C = ("4548-4", "Hemoglobin A1c/Hemoglobin.total in Blood")
 PROTEIN = ("2885-2", "Protein [Mass/volume] in Serum or Plasma")
+TEMPERATURE = ("8310-5", "Body temperature")
 SMOKING = ("72166-2", "Tobacco smoking status NHIS")
 
 # A file is a list of rows, and a row holds only the columns that are not blank.
@@ -31,7 +26,7 @@ Files = dict[str, list[dict[str, str]]]
 
 
 def no_files() -> Files:
-    return {name: [] for name in HEADERS}
+    return {name: [] for name in LAYOUT}
 
 
 def raw_id(prefix: str, number: int) -> str:
@@ -83,62 +78,9 @@ def write(folder: Path, files: Files) -> None:
     """Write tidy files, with the columns and line endings of the real ones."""
     for name, rows in files.items():
         with open(folder / f"{name}.csv", "w", encoding="utf-8", newline="") as file:
-            writer = csv.DictWriter(file, HEADERS[name], restval="", lineterminator="\n")
+            writer = csv.DictWriter(file, LAYOUT[name], restval="", lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
-
-
-# What makes each edge person differ from person 1, in the order of the table in the tests.
-# "starts" are metformin dates, and "tests" are HbA1c results as (date, value, unit).
-EDGE_PEOPLE = [
-    {},
-    {"birth": "1997-03-10"},
-    {"birth": "1997-03-11"},
-    {"birth": "2000-02-29", "starts": ["2018-02-28"], "tests": [("2018-06-01", "6.5", "%")]},
-    {"birth": "2000-02-29", "starts": ["2018-03-01"], "tests": [("2018-06-01", "6.5", "%")]},
-    {"condition": None},
-    {"condition": PREDIABETES},
-    {"diagnosed": "2016-01-01"},
-    {"tests": [("2015-06-01", "5.7", "%")]},
-    {"tests": [("2015-06-01", "5.8", "%")]},
-    {"starts": ["2015-03-10T08:00:00Z"], "tests": [("2015-03-10T09:00:00Z", "6.5", "%")]},
-    {"tests": [("2015-03-11T00:30:00Z", "6.5", "%")]},
-    {"tests": [("2015-01-05", "6.5", "%")]},
-    {"starts": ["2015-03-10T23:30:00Z"], "tests": [("2015-03-11T00:10:00Z", "6.5", "%")]},
-    {"starts": ["2015-03-10T10:00:00Z"], "tests": [("2015-03-10T20:00:00Z", "6.5", "%")]},
-    {"starts": ["2015-09-01", "2015-03-10"]},
-    {"drug": COMBINED},
-    {"tests": [("2015-06-01", "48", "mmol/mol")]},
-    {"tests": [("2015-06-01", "39", "mmol/mol")]},
-    {"tests": [("2015-06-01", "48", "%")]},
-    {"capitals": True},
-    {"repeat": True},
-    {"diagnosed": ""},
-    {"starts": ["2015-02-30", "2015-09-01"]},
-    {"birth": ""},
-    {"death": "2015-05-01"},
-]
-
-
-def edge_people(folder: Path) -> None:
-    """Write the 26 people who each test one rule of the research question."""
-    files = no_files()
-    usual = {"birth": "1975-01-01", "death": "", "condition": DIABETES, "diagnosed": "2014-01-01",
-             "drug": METFORMIN, "starts": ["2015-03-10"], "tests": [("2015-06-01", "6.5", "%")],
-             "capitals": False, "repeat": False}
-    for number, change in enumerate(EDGE_PEOPLE, start=1):
-        person = usual | change
-        patient = add_patient(files, number, person["birth"], death=person["death"])
-        if person["condition"]:
-            add_condition(files, patient, person["condition"], person["diagnosed"])
-        for start in person["starts"]:
-            add_drug(files, patient, person["drug"], start)
-        spelled = patient.upper() if person["capitals"] else patient
-        for day, value, unit in person["tests"]:
-            add_result(files, spelled, HBA1C, day, value, unit)
-        if person["repeat"]:
-            files["observations"].append(files["observations"][-1])
-    write(folder, files)
 
 
 def hero_files() -> Files:
@@ -165,15 +107,11 @@ def hero_files() -> Files:
     return files
 
 
-def hero_people(folder: Path) -> None:
-    """Write people on whom the hero attack leaves exactly one person."""
-    write(folder, hero_files())
-
-
 BAD_DATES = ["", "2015-02-30", "10/03/2015", "2015-3-1", "2015-W10-2", "1850-01-01",
-             "1901-01-01", "2999-01-01", "soon"]
+             "1901-01-01", "2999-01-01", "2015-03-10T25:99:00Z", "2015-03-10 at noon", "soon"]
 GOOD_HBA1C = [("5.6", "%"), ("5.7", "%"), ("5.70", "%"), ("5.71", "%"), ("5.8", " % "),
-              ("6.5", "%"), ("39", "mmol/mol"), ("40", "mmol/mol"), (" 48 ", "MMOL/MOL")]
+              ("6.5", "%"), ("+6.5", "%"), ("6.", "%"), ("39", "mmol/mol"),
+              ("40", "mmol/mol"), (" 48 ", "MMOL/MOL")]
 BAD_HBA1C = [("48", "%"), ("6.5", "mmol/mol"), ("1.9", "%"), ("120", "mg/dL"), ("6.5", ""),
              ("6.5", "null"), ("", "%"), ("NULL", "%"), ("high", "%"), ("<9", "%"),
              ("1,200", "%"), ("nan", "%")]
@@ -213,12 +151,14 @@ def random_people(folder: Path, seed: int, patients: int) -> None:
             day = start + timedelta(rng.randrange(-900, 900))
             add_condition(files, spelled(), condition, stamp(day))
         for _ in range(rng.randrange(4)):
-            drug = rng.choice([METFORMIN, METFORMIN, COMBINED, LISINOPRIL])
+            odd = rng.choice(ODD_METFORMIN)
+            drug = rng.choice([METFORMIN, METFORMIN, COMBINED, LISINOPRIL, odd])
             add_drug(files, spelled(), drug, stamp(start + timedelta(rng.choice([0, 0, 30, 400]))))
         for _ in range(rng.randrange(5)):
             value, unit = rng.choice(BAD_HBA1C if rng.random() < 0.2 else GOOD_HBA1C)
             day = start + timedelta(rng.choice([-30, 0, 1, 90, 500]))
-            add_result(files, spelled(), HBA1C, stamp(day), value, unit)
+            kind = mostly(rng.choice(["numeric", "numeric", "Numeric", "text"]), ["", "other"])
+            add_result(files, spelled(), HBA1C, stamp(day), value, unit, kind)
         # A third of the protein results carry the wrong label, as many do in the real files.
         value, unit = rng.choice([("7.1", "g/dL"), ("71", "g/L"), ("71", "g/dL")])
         add_result(files, spelled(), PROTEIN, stamp(start), value, unit)
@@ -237,15 +177,17 @@ def random_people(folder: Path, seed: int, patients: int) -> None:
 def write_messy(folder: Path, files: Files, rng: random.Random) -> None:
     """Write the rows with odd headers, shuffled columns and a few lines that can't be read."""
     for name, rows in files.items():
-        columns = HEADERS[name] + ["EXTRA"]
+        columns = LAYOUT[name] + ["EXTRA"]
         rng.shuffle(columns)
-        newline = rng.choice(["\n", "\r\n"])
         # utf-8-sig starts the file with a byte order mark.
         # surrogateescape writes the character \udcff as the single byte FF, which is bad UTF-8.
         with open(folder / f"{name}.csv", "w", encoding=rng.choice(["utf-8", "utf-8-sig"]),
                   errors="surrogateescape", newline="") as file:
-            writer = csv.writer(file, lineterminator=newline)
-            writer.writerow([rng.choice([title, title.lower(), f" {title} "]) for title in columns])
+            # A file ends its lines one way, the other way or both ways mixed.
+            unix, windows = csv.writer(file, lineterminator="\n"), csv.writer(file)
+            writers = rng.choice([[unix], [windows], [unix, windows]])
+            writers[0].writerow([rng.choice([title, title.lower(), f" {title} "])
+                                 for title in columns])
             problems = [None] * 196 + ["short", "long", "bad byte", "empty line"]
             for row in rows:
                 line = [row.get(column, "") for column in columns]
@@ -257,5 +199,5 @@ def write_messy(folder: Path, files: Files, rng: random.Random) -> None:
                 elif problem == "bad byte":
                     line[columns.index("EXTRA")] = "\udcff"
                 elif problem == "empty line":
-                    file.write(newline)
-                writer.writerow(line)
+                    file.write("\n")
+                rng.choice(writers).writerow(line)

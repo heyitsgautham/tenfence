@@ -16,10 +16,21 @@ DIABETES = "44054006"
 HBA1C = "4548-4"
 
 # Brands count too, because their tablets hold metformin even when the name doesn't say so.
-METFORMIN = re.compile(
-    r"\b(metformin|actoplus met|avandamet|fortamet|glucophage|glucovance|glumetza|invokamet"
-    r"|janumet|jentadueto|kazano|kombiglyze|metaglip|prandimet|qternmet|riomet|segluromet"
-    r"|synjardy|trijardy|xigduo)\b"
+BRANDS = re.compile(
+    r"\b(actoplus met|avandamet|competact|diabex|diaformin|ebymect|efficib|eucreas|fortamet"
+    r"|galvumet|galvus met|glubrava|glucophage|glucovance|glumetza|invokamet|janumet|jentadueto"
+    r"|kazano|kombiglyze|komboglyze|metaglip|prandimet|qternmet|ristfor|riomet|segluromet|siofor"
+    r"|synjardy|trijardy|velmetia|vipdomet|vokanamet|xigduo|zituvimet)\b"
+)
+# The RxNorm codes of metformin and of every product with it, as listed on 27 Dec 2026.
+# They count only when the name is blank or is no drug in the shipped list, which is data, not code.
+METFORMIN_CODES = set((Path(__file__).parent / "metformin_codes.txt").read_text("utf-8").split())
+DRUG_LIST = Path(__file__).parents[1] / "tenfence" / "rules" / "drugs.csv"
+
+NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+TIME = re.compile(  # nothing, or a time of day such as T08:30, " 08:30:00.5" or T08:30:00Z
+    r"([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?"
 )
 
 # ECG results are far longer than the csv module's usual limit. Windows allows no more than this.
@@ -59,7 +70,7 @@ def is_utf8(text: str) -> bool:
 
 def real_date(text: str, as_of: date) -> date | None:
     """Return the calendar date as written, or None if it is impossible or in the future."""
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}([T ].*)?", text, re.DOTALL):
+    if not DATE.fullmatch(text[:10]) or not TIME.fullmatch(text[10:]):
         return None
     try:
         day = date.fromisoformat(text[:10])
@@ -78,7 +89,7 @@ def event_date(text: str, birth: date | None, as_of: date) -> date | None:
 
 def hba1c_percent(value: str, unit: str) -> Decimal | None:
     """Return an HbA1c in %, or None if the number, the unit or the size of it is wrong."""
-    if not re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", value):
+    if not NUMBER.fullmatch(value):
         return None
     number = Decimal(value)
     if unit == "%" and 2 <= number <= 20:
@@ -87,6 +98,18 @@ def hba1c_percent(value: str, unit: str) -> Decimal | None:
         percent = number * Decimal("0.09148") + Decimal("2.152")
         return percent.quantize(Decimal("0.1"), ROUND_HALF_UP)
     return None
+
+
+def plain_words(text: str) -> str:
+    """Return lower-case words with one space around each, so " actos " finds a whole word."""
+    return f" {' '.join(re.findall('[a-z0-9]+', text.lower()))} "
+
+
+def is_metformin(name: str, code: str, drug_names: list[str]) -> bool:
+    words = plain_words(name)
+    if "metformin" in words or BRANDS.search(words):
+        return True
+    return code in METFORMIN_CODES and not any(drug in words for drug in drug_names)
 
 
 def age_on(day: date, birth: date) -> int:
@@ -111,14 +134,16 @@ def check(folder: Path, as_of: date) -> tuple[int, dict[str, int]]:
             if not start or event_date(start, births[patient], as_of):
                 diabetic.add(patient)
 
+    with open(DRUG_LIST, encoding="utf-8", newline="") as file:
+        drug_names = [plain_words(row["word"]) for row in csv.DictReader(file)
+                      if not row["word"].isdigit()]
     first_start = {}
     columns = ["PATIENT", "CODE", "DESCRIPTION", "START"]
     for patient, code, drug, start in read(folder, "medications", columns, counts):
         patient = patient.lower()
-        if patient not in births or not re.fullmatch(r"[0-9]{1,8}", code):
+        if patient not in births or not re.fullmatch(r"[0-9]{1,7}", code):
             continue
-        words = " ".join(re.findall("[a-z0-9]+", drug.lower()))  # also removes double spaces
-        if METFORMIN.search(words):
+        if is_metformin(drug, code, drug_names):
             day = event_date(start, births[patient], as_of)
             if day and day < first_start.get(patient, date.max):
                 first_start[patient] = day
@@ -127,7 +152,8 @@ def check(folder: Path, as_of: date) -> tuple[int, dict[str, int]]:
     columns = ["PATIENT", "CODE", "DATE", "TYPE", "VALUE", "UNITS"]
     for patient, code, when, kind, value, unit in read(folder, "observations", columns, counts):
         patient = patient.lower()
-        if code != HBA1C or kind != "numeric" or patient not in first_start:
+        # TYPE is only a hint, so an HbA1c typed "text" still counts when its value is a number.
+        if code != HBA1C or kind.lower() not in ("numeric", "text") or patient not in first_start:
             continue
         day = event_date(when, births[patient], as_of)
         percent = hba1c_percent(value, unit)
