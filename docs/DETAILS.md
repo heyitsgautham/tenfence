@@ -1,4 +1,4 @@
-# Tenfence on one page
+# Tenfence in detail
 
 Gautham Krishna, Dumroo Hackathon 2026, Problem 3.
 Tenfence turns four raw patient files into one clean, private store that answers only "how many patients".
