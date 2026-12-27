@@ -71,12 +71,17 @@ A study closes after 15 answers or 40 refusals.
 
 ## AI log
 
-Gautham Krishna led this, with AI agents (Claude) as his builders.
-They drafted the plans and wrote the code, the tests and this page.
-He chose the problem and approved the design.
-He had AI models from three companies judge it, and when he found their instructions too leading, he cut them to a few lines.
-The next round found bugs that every earlier review had missed.
-He also asked for a check against 123 public entries, which exposed an age leak, and he rejected the first version of this page as unreadable.
+Gautham Krishna led.
+He chose the problem, approved the design and had three other models judge it.
+When he cut their instructions to a few lines, they found bugs that every earlier review had missed.
+He also asked for a check against 123 public entries, which exposed an age leak, and he rejected the first version of the one page as unreadable.
+
+| Model | Used in | What it did |
+|---|---|---|
+| Claude Opus 5.6 | Claude Code | Drafted the plans, wrote the code, the tests and these documents, and ran the first reviews |
+| GPT-6.3 Astra | Codex | Judged the result and tried to break it, twice |
+| Gemini Neon | Antigravity | Judged the result and tried to break it, twice |
+| Claude Fable 5.2 | Claude Code | Judged the result and tried to break it, twice |
 
 | What the AI got wrong | What caught it | What we changed |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 **Count patients without exposing one.**
 
-![66 patients have an HbA1c above 5.7 %, and 65 have one above 5.8 %. Subtract the two counts and one patient is left.](docs/hero.png)
+![Every dot is a patient. 66 have an HbA1c above 5.7 %, and 65 have one above 5.8 %. Subtract the two counts and one patient, in orange, is left.](docs/hero.png)
 
 The usual privacy rule hides counts under 10, so it allows both of these.
 Tenfence answers the first and refuses the second, because it checks each new answer against the ones it already gave.
