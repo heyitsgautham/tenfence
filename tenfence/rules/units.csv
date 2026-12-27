@@ -1,7 +1,7 @@
 code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 10230-1,left ventricular ejection fraction,%,%,1,0,1,0,100,no,A percentage of a whole
-10834-0,globulin,g/dL,g/dL,1,0,1,0.5,9,yes,"Our own limit, with no published record behind it"
-10834-0,globulin,g/L,g/dL,0.1,0,2,10,90,yes,"Our own limit, with no published record behind it"
+10834-0,globulin,g/dL,g/dL,1,0,1,0.5,9,yes,"Our own wide limit. The normal parts add up to 2.2 to 4.2 g/dL or 22 to 42 g/L, medlineplus.gov/ency/article/003540.htm"
+10834-0,globulin,g/L,g/dL,0.1,0,2,10,90,yes,"Our own wide limit. The normal parts add up to 2.2 to 4.2 g/dL or 22 to 42 g/L, medlineplus.gov/ency/article/003540.htm"
 14959-1,urine albumin to creatinine ratio,mg/g,mg/g,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
 1742-6,ALT,U/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
 1742-6,ALT,[iU]/L,U/L,1,0,1,0,50000,no,"Our own limit, with no published record behind it"
@@ -50,8 +50,8 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 2823-3,potassium,mmol/L,mmol/L,1,0,1,0.5,20,no,"17.7 mmol/L survived, cited in doi 10.3390/diagnostics13071339"
 2823-3,potassium,mEq/L,mmol/L,1,0,1,0.5,20,no,"17.7 mmol/L survived, cited in doi 10.3390/diagnostics13071339"
 2857-1,prostate specific antigen,ng/mL,ng/mL,1,0,1,0,999999,no,"Our own limit, with no published record behind it"
-2885-2,total protein,g/dL,g/dL,1,0,1,2,15,yes,"Our own limit, with no published record behind it"
-2885-2,total protein,g/L,g/dL,0.1,0,2,20,150,yes,"Our own limit, with no published record behind it"
+2885-2,total protein,g/dL,g/dL,1,0,1,2,15,yes,"Our own wide limit. The normal range is 6.5 to 8.1 g/dL or 65 to 81 g/L, medlineplus.gov/ency/article/003483.htm"
+2885-2,total protein,g/L,g/dL,0.1,0,2,20,150,yes,"Our own wide limit. The normal range is 6.5 to 8.1 g/dL or 65 to 81 g/L, medlineplus.gov/ency/article/003483.htm"
 29463-7,body weight,kg,kg,1,0,1,0.2,700,no,"Heaviest person 635 kg and lightest newborn 0.212 kg, Guinness World Records"
 29463-7,body weight,[lb_av],kg,0.45359237,0,1,0.4409,1544,no,"Heaviest person 635 kg and lightest newborn 0.212 kg, Guinness World Records"
 29463-7,body weight,lb,kg,0.45359237,0,1,0.4409,1544,no,"Heaviest person 635 kg and lightest newborn 0.212 kg, Guinness World Records"
@@ -80,6 +80,7 @@ code,name,label,unit,factor,offset,decimals,low,high,fix_label,range_source
 42719-5,total bilirubin in blood,mg/dL,mg/dL,1,0,1,0,200,no,"Our own limit, with no published record behind it"
 4544-3,hematocrit by automated count,%,%,1,0,1,0,100,no,A percentage of a whole
 4548-4,HbA1c,%,%,1,0,1,2,20,no,"Our own limit, with no published record behind it"
+4548-4,HbA1c,percent,%,1,0,1,2,20,no,"Our own limit, with no published record behind it"
 4548-4,HbA1c,mmol/mol,%,0.09148,2.152,1,10,195,no,"Our own limit, with no published record behind it"
 4548-4,HbA1c,,%,1,0,1,2,20,no,"Our own limit, with no published record behind it"
 46240-8,hospital and outpatient visits,{count},{count},1,0,1,0,1000,no,"Our own limit, with no published record behind it"

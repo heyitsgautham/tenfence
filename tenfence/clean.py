@@ -66,9 +66,9 @@ RULES = {
     "patients": [
         Rule("patient_id_missing", "rejected", "Id", "Id IS NULL",
              "No other record can belong to this patient."),
-        REPEATED,
-        Rule("patient_id_reused", "rejected", "Id", "row <> first_row_of_id",
+        Rule("patient_id_reused", "rejected", "Id", "first_row <> first_row_of_id",
              "The ID is taken by an earlier row with other details, and we keep the first."),
+        REPEATED,
         Rule("birth_date_unusable", "repaired", "BIRTHDATE", "birth IS NULL",
              "We blank the birth date and keep the patient, who then matches no age rule."),
         Rule("death_date_unusable", "repaired", "DEATHDATE",

@@ -13,6 +13,7 @@ import pytest
 from conftest import AS_OF
 from edge_people import EDGE_PEOPLE
 
+from tenfence.hide import made_up_id, read_key
 from tenfence.build import build
 from tenfence.count import patients
 from tenfence.hide import made_up_id, read_key
@@ -95,9 +96,13 @@ def both_programs(folder, out, question, settings):
     """Return the answer and the row counts from the pipeline, then from the second program."""
     balances = build(folder, out, out.parent / "key", AS_OF, True, settings)
     with open_store(out, settings) as con:
-        ours = len(patients(con, parse(question, dates_shifted=True)))
+        ours = patients(con, parse(question, dates_shifted=True))
     our_rows = {name: balance.read for name, balance in balances.items()}
-    return (ours, our_rows), plain_check.check(folder, AS_OF)
+    found, their_rows = plain_check.check(folder, AS_OF)
+    key = read_key(out.parent / "key")
+    theirs = {made_up_id(key, "patient", patient) for patient in found}
+    assert len(ours) != len(theirs) or ours == theirs  # the same people, and not only as many
+    return (len(ours), our_rows), (len(theirs), their_rows)
 
 
 def test_both_programs_agree_on_the_edge_people(edge_folder, tmp_path, research_question, settings):

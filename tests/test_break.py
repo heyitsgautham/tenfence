@@ -57,3 +57,15 @@ def test_verify_fails_when_the_row_counts_differ(edge_folder, monkeypatch, capsy
     printed = capsys.readouterr().out
     assert "Rows per file   DO NOT MATCH" in printed
     assert "Answer          both 14, and they match" in printed
+
+
+def test_verify_fails_when_the_programs_count_other_people(edge_folder, monkeypatch, capsys):
+    check = plain_check.check
+
+    def swap_one(folder, as_of):
+        found, rows = check(folder, as_of)
+        return set(list(found)[1:]) | {"somebody else"}, rows
+
+    monkeypatch.setattr(plain_check, "check", swap_one)
+    assert cli.main(["verify", "--data", str(edge_folder), "--as-of", str(AS_OF)]) == 2
+    assert "Answer          DO NOT MATCH" in capsys.readouterr().out

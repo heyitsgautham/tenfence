@@ -32,7 +32,7 @@ def test_the_research_question_in_english(research_question):
     ({"start": {"diagnosis": "44054006", "max_age": 60}},
      "were first diagnosed with type 2 diabetes (44054006) at age 60 or under"),
     ({"start": {"drug": "metformin", "on_or_after": "2015-01-01", "before": "2016-01-01"}},
-     "started metformin on or after 2015-01-01 before 2016-01-01"),
+     "started metformin on or after 2015-01-01 and before 2016-01-01"),
     ({"has": [{"drug": ["metformin", "860975"], "absent": True}]},
      "do not have a prescription for RxNorm code 860975 or metformin on any date"),
     ({"has": [{**LAB, "at_least": 6, "below": 6.25, "min_times": 2, "min_age": 40, "max_age": 50}]},
@@ -269,3 +269,9 @@ def test_everyone_and_another_schema(store):
         store.execute(f"CREATE TABLE truth.{table} AS FROM main.{table} WHERE patient_id = 'P-2'")
     assert everyone(store, "truth") == {"P-2"}
     assert patients(store, parse(with_start(when="after"), True), "truth") == {"P-2"}
+
+
+def test_dates_that_leave_no_day_are_invalid():
+    with pytest.raises(BadQuestion) as wrong:
+        parse({"start": {"drug": "metformin", "on_or_after": "2016-01-01", "before": "2016-01-01"}}, False)
+    assert "leaves no day" in str(wrong.value.problems)

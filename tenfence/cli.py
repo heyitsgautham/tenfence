@@ -17,6 +17,7 @@ from tenfence.attack import as_text, attack
 from tenfence.broken import run_cases
 from tenfence.build import build
 from tenfence.count import patients
+from tenfence.hide import made_up_id, read_key
 from tenfence.ledger import ask, explain
 from tenfence.madeup import random_people
 from tenfence.question import BadQuestion, parse, read_file
@@ -98,17 +99,20 @@ def verify(args) -> int:
         as_of = args.as_of or date.today()
         balances = build(args.data, out, Path(folder) / "key", as_of, True, settings)
         with open_store(out, settings) as con:
-            ours = len(patients(con, question))
+            ours = patients(con, question)
+        key = read_key(Path(folder) / "key")
     our_rows = {name: balance.read for name, balance in balances.items()}
     theirs, their_rows = check(args.data, as_of)
+    # Compare the patients and not only how many, because two wrong answers can be the same size.
+    theirs = {made_up_id(key, "patient", patient) for patient in theirs}
 
     print("Rows per file   " + ("match" if our_rows == their_rows else "DO NOT MATCH"))
     if ours != theirs:
         print("Answer          DO NOT MATCH")
-    elif ours < settings.min_count:
+    elif len(ours) < settings.min_count:
         print(f"Answer          both under {settings.min_count}, and they match")
     else:
-        print(f"Answer          both {ours}, and they match")
+        print(f"Answer          both {len(ours)}, and they match")
     return DONE if (ours, our_rows) == (theirs, their_rows) else FAILED
 
 

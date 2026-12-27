@@ -256,6 +256,8 @@ def check_room(values: dict, where: str, problems: list[str]) -> None:
     """Say when two limits leave no value that could fit both."""
     if values.get("min_age", 0) > values.get("max_age", 90):
         problems.append(f"{where}.min_age is above max_age, so nobody can fit")
+    if "on_or_after" in values and "before" in values and values["on_or_after"] >= values["before"]:
+        problems.append(f"{where}.before leaves no day for on_or_after")
     for low in ("above", "at_least"):
         for high in ("below", "at_most"):
             if low in values and high in values:
@@ -323,7 +325,7 @@ def start_text(start: Start) -> str:
     if start.on_or_after:
         text += f" on or after {start.on_or_after}"
     if start.before:
-        text += f" before {start.before}"
+        text += f"{' and' if start.on_or_after else ''} before {start.before}"
     return text
 
 

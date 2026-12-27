@@ -374,3 +374,15 @@ def test_a_birth_date_typed_as_a_code_is_rejected(tmp_path):
     typed = PATIENT["BIRTHDATE"][:10].replace("-", "")
     con, _ = cleaned(tmp_path, conditions=[CONDITION | {"CODE": typed}])
     assert con.execute("SELECT rule FROM row_log").fetchall() == [("code_invalid",)]
+
+
+def test_a_copy_of_a_reused_id_is_rejected_too(tmp_path):
+    other = PATIENT | {"LAST": "Other"}
+    con, _ = cleaned(tmp_path, patients=[PATIENT, other, other, PATIENT])
+    log = con.execute("SELECT rule FROM row_log ORDER BY position").fetchall()
+    assert log == [("patient_id_reused",), ("patient_id_reused",), ("repeated_row",)]
+
+
+def test_percent_written_out_is_a_unit_of_hba1c(tmp_path):
+    con, _ = cleaned(tmp_path, observations=[RESULT | {"UNITS": "percent"}])
+    assert con.execute("SELECT number, unit FROM clean_observations").fetchall() == [(6.5, "%")]

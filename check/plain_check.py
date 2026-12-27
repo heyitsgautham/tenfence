@@ -100,7 +100,7 @@ def hba1c_percent(value: str, unit: str) -> float | None:
         return None
     number = float(value)
     # The brief says HbA1c is measured in %, so a blank unit means %.
-    if unit.lower() in ("%", "", "null") and 2 <= number <= 20:
+    if unit.lower() in ("%", "percent", "", "null") and 2 <= number <= 20:
         return number
     if unit.lower() == "mmol/mol" and 10 <= number <= 195:
         percent = Decimal(value) * Decimal("0.09148") + Decimal("2.152")
@@ -128,8 +128,8 @@ def age_on(day: date, birth: date) -> int:
     return day.year - birth.year - (0 if had_birthday else 1)
 
 
-def check(folder: Path, as_of: date) -> tuple[int, dict[str, int]]:
-    """Return the number of patients and the number of data lines in each file."""
+def check(folder: Path, as_of: date) -> tuple[set[str], dict[str, int]]:
+    """Return the patients who count and the number of data lines in each file."""
     counts = {}
 
     births = {}  # every known patient, with None for a birth date we can't use
@@ -177,7 +177,7 @@ def check(folder: Path, as_of: date) -> tuple[int, dict[str, int]]:
 
     adults = {patient for patient, day in first_start.items()
               if births[patient] and age_on(day, births[patient]) >= 18}
-    return len(adults & diabetic & high_later), counts
+    return adults & diabetic & high_later, counts
 
 
 def main() -> None:
@@ -187,12 +187,12 @@ def main() -> None:
                         help="dates later than this count as the future, default today")
     args = parser.parse_args()
     try:
-        answer, counts = check(args.data, args.as_of)
+        found, counts = check(args.data, args.as_of)
     except (OSError, ValueError, csv.Error) as error:
         sys.exit(f"Stopped. {error}")
     for name, count in counts.items():
         print(f"{name:<13}{count:>10,} rows")
-    print("Answer       " + (f"{answer} patients" if answer >= 10 else "under 10"))
+    print("Answer       " + (f"{len(found)} patients" if len(found) >= 10 else "under 10"))
 
 
 if __name__ == "__main__":
