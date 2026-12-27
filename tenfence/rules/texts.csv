@@ -1,109 +1,109 @@
-code,value
-10480-2,Positive (qualifier value)
-20454-5,Urine protein test = + (finding)
-20454-5,Urine protein test = ++ (finding)
-20454-5,Urine protein test = +++ (finding)
-21905-5,T1 category (finding)
-21905-5,T2 category (finding)
-21905-5,T3 category (finding)
-21905-5,T4 category (finding)
-21906-3,N0 category (finding)
-21906-3,N1 category (finding)
-21906-3,N2 category (finding)
-21906-3,N3 category (finding)
-21907-1,M0 category (finding)
-21907-1,M1 category (finding)
-21908-9,Stage 1 (qualifier value)
-21908-9,Stage 1A (qualifier value)
-21908-9,Stage 2 (qualifier value)
-21908-9,Stage 2A (qualifier value)
-21908-9,Stage 2B (qualifier value)
-21908-9,Stage 3 (qualifier value)
-21908-9,Stage 3A (qualifier value)
-21908-9,Stage 3C (qualifier value)
-21908-9,Stage 4 (qualifier value)
-21924-6,Negative (qualifier value)
-2514-8,Urine ketone test = + (finding)
-2514-8,Urine ketone test = +++ (finding)
-2514-8,Urine ketone test = trace (finding)
-25428-4,Urine glucose test = ++ (finding)
-28245-9,No signs/symptoms
-28245-9,Severe signs/symptoms
-32167-9,Cloudy urine (finding)
-32167-9,Translucent (qualifier value)
-32465-7,Normal size prostate
-32465-7,Prostate enlarged on PR
-417181009,Negative (qualifier value)
-44667-4,None (qualifier value)
-46288-7,Surgical biopsy result abnormal
-46288-7,Surgical biopsy result normal
-55277-8,HIV positive
-55277-8,not HIV positive
-5767-9,Cloudy urine (finding)
-5767-9,Foul smelling urine (finding)
-5767-9,Urine smell ammoniacal (finding)
-5770-3,Finding of bilirubin in urine (finding)
-5778-6,Brown color (qualifier value)
-5778-6,Reddish color urine
-5794-3,Blood in urine (finding)
-5794-3,Urine blood test = negative (finding)
-5799-2,Urine leukocyte test negative (finding)
-5802-4,Urine nitrite negative (finding)
-59557-9,Treatment changed (situation)
-63513-6,No
-63513-6,Yes
-69453-9,Alzheimer's disease (disorder)
-69453-9,Bullet wound
-69453-9,Cardiac Arrest
-69453-9,Chronic congestive heart failure (disorder)
-69453-9,Chronic obstructive bronchitis (disorder)
-69453-9,Concussion injury of brain
-69453-9,Death due to acute respiratory failure
-69453-9,Death due to sepsis
-69453-9,Drug overdose
-69453-9,End stage renal disease (disorder)
-69453-9,Familial Alzheimer's disease of early onset (disorder)
-69453-9,Fracture of the vertebral column with spinal cord injury
-69453-9,Malignant neoplasm of breast (disorder)
-69453-9,Malignant tumor of colon
-69453-9,Myocardial Infarction
-69453-9,Neoplasm of prostate
-69453-9,Non-small cell lung cancer (disorder)
-69453-9,Overlapping malignant neoplasm of colon
-69453-9,Pneumonia
-69453-9,Primary malignant neoplasm of colon
-69453-9,Pulmonary emphysema (disorder)
-69453-9,Secondary malignant neoplasm of colon
-69453-9,Small cell carcinoma of lung (disorder)
-69453-9,Stroke
-69453-9,Sudden Cardiac Death
-71802-3,Patient is homeless
-72166-2,Current every day smoker
-72166-2,Former smoker
-72166-2,Never smoker
-75325-1,Dyspnea (finding)
-75325-1,Dyspnea on exertion (finding)
-75325-1,Edema (finding)
-75325-1,Orthopnea (finding)
-75325-1,Paroxysmal dyspnea (finding)
-75325-1,Rales (finding)
-76690-7,bisexual
-76690-7,heterosexual
-80271-0,Positive Murphy's Sign
-85318-4,greater than 2.2
-85318-4,less than 1.8
-85319-2,Negative (qualifier value)
-85319-2,Positive (qualifier value)
-85337-4,Negative (qualifier value)
-85337-4,Positive (qualifier value)
-85339-0,Negative (qualifier value)
-85339-0,Positive (qualifier value)
-88020-3,Class I
-88020-3,Class II
-88020-3,Class III
-88020-3,Class IV
-88021-1,Objective evidence of minimal cardiovascular disease
-88021-1,Objective evidence of moderately severe cardiovascular disease
-88021-1,Objective evidence of severe cardiovascular disease
-88040-1,Improving (qualifier value)
-88040-1,Worsening (qualifier value)
+code,name,value
+10480-2,estrogen and progesterone receptor,Positive (qualifier value)
+20454-5,urine protein strip test,Urine protein test = + (finding)
+20454-5,urine protein strip test,Urine protein test = ++ (finding)
+20454-5,urine protein strip test,Urine protein test = +++ (finding)
+21905-5,tumor size stage (T),T1 category (finding)
+21905-5,tumor size stage (T),T2 category (finding)
+21905-5,tumor size stage (T),T3 category (finding)
+21905-5,tumor size stage (T),T4 category (finding)
+21906-3,lymph node stage (N),N0 category (finding)
+21906-3,lymph node stage (N),N1 category (finding)
+21906-3,lymph node stage (N),N2 category (finding)
+21906-3,lymph node stage (N),N3 category (finding)
+21907-1,metastasis stage (M),M0 category (finding)
+21907-1,metastasis stage (M),M1 category (finding)
+21908-9,cancer stage,Stage 1 (qualifier value)
+21908-9,cancer stage,Stage 1A (qualifier value)
+21908-9,cancer stage,Stage 2 (qualifier value)
+21908-9,cancer stage,Stage 2A (qualifier value)
+21908-9,cancer stage,Stage 2B (qualifier value)
+21908-9,cancer stage,Stage 3 (qualifier value)
+21908-9,cancer stage,Stage 3A (qualifier value)
+21908-9,cancer stage,Stage 3C (qualifier value)
+21908-9,cancer stage,Stage 4 (qualifier value)
+21924-6,tumor marker,Negative (qualifier value)
+2514-8,urine ketones strip test,Urine ketone test = + (finding)
+2514-8,urine ketones strip test,Urine ketone test = +++ (finding)
+2514-8,urine ketones strip test,Urine ketone test = trace (finding)
+25428-4,urine glucose strip test,Urine glucose test = ++ (finding)
+28245-9,abuse status,No signs/symptoms
+28245-9,abuse status,Severe signs/symptoms
+32167-9,urine clarity,Cloudy urine (finding)
+32167-9,urine clarity,Translucent (qualifier value)
+32465-7,prostate exam,Normal size prostate
+32465-7,prostate exam,Prostate enlarged on PR
+417181009,estrogen and progesterone receptor,Negative (qualifier value)
+44667-4,breast cancer metastasis site,None (qualifier value)
+46288-7,prostate biopsy,Surgical biopsy result abnormal
+46288-7,prostate biopsy,Surgical biopsy result normal
+55277-8,HIV status,HIV positive
+55277-8,HIV status,not HIV positive
+5767-9,urine appearance or smell,Cloudy urine (finding)
+5767-9,urine appearance or smell,Foul smelling urine (finding)
+5767-9,urine appearance or smell,Urine smell ammoniacal (finding)
+5770-3,urine bilirubin strip test,Finding of bilirubin in urine (finding)
+5778-6,urine color,Brown color (qualifier value)
+5778-6,urine color,Reddish color urine
+5794-3,urine blood strip test,Blood in urine (finding)
+5794-3,urine blood strip test,Urine blood test = negative (finding)
+5799-2,urine white cell strip test,Urine leukocyte test negative (finding)
+5802-4,urine nitrite strip test,Urine nitrite negative (finding)
+59557-9,cancer treatment status,Treatment changed (situation)
+63513-6,health insurance,No
+63513-6,health insurance,Yes
+69453-9,cause of death,Alzheimer's disease (disorder)
+69453-9,cause of death,Bullet wound
+69453-9,cause of death,Cardiac Arrest
+69453-9,cause of death,Chronic congestive heart failure (disorder)
+69453-9,cause of death,Chronic obstructive bronchitis (disorder)
+69453-9,cause of death,Concussion injury of brain
+69453-9,cause of death,Death due to acute respiratory failure
+69453-9,cause of death,Death due to sepsis
+69453-9,cause of death,Drug overdose
+69453-9,cause of death,End stage renal disease (disorder)
+69453-9,cause of death,Familial Alzheimer's disease of early onset (disorder)
+69453-9,cause of death,Fracture of the vertebral column with spinal cord injury
+69453-9,cause of death,Malignant neoplasm of breast (disorder)
+69453-9,cause of death,Malignant tumor of colon
+69453-9,cause of death,Myocardial Infarction
+69453-9,cause of death,Neoplasm of prostate
+69453-9,cause of death,Non-small cell lung cancer (disorder)
+69453-9,cause of death,Overlapping malignant neoplasm of colon
+69453-9,cause of death,Pneumonia
+69453-9,cause of death,Primary malignant neoplasm of colon
+69453-9,cause of death,Pulmonary emphysema (disorder)
+69453-9,cause of death,Secondary malignant neoplasm of colon
+69453-9,cause of death,Small cell carcinoma of lung (disorder)
+69453-9,cause of death,Stroke
+69453-9,cause of death,Sudden Cardiac Death
+71802-3,housing status,Patient is homeless
+72166-2,smoking status,Current every day smoker
+72166-2,smoking status,Former smoker
+72166-2,smoking status,Never smoker
+75325-1,symptom,Dyspnea (finding)
+75325-1,symptom,Dyspnea on exertion (finding)
+75325-1,symptom,Edema (finding)
+75325-1,symptom,Orthopnea (finding)
+75325-1,symptom,Paroxysmal dyspnea (finding)
+75325-1,symptom,Rales (finding)
+76690-7,sexual orientation,bisexual
+76690-7,sexual orientation,heterosexual
+80271-0,abdomen exam,Positive Murphy's Sign
+85318-4,HER2 gene test,greater than 2.2
+85318-4,HER2 gene test,less than 1.8
+85319-2,HER2 protein test,Negative (qualifier value)
+85319-2,HER2 protein test,Positive (qualifier value)
+85337-4,estrogen receptor,Negative (qualifier value)
+85337-4,estrogen receptor,Positive (qualifier value)
+85339-0,progesterone receptor,Negative (qualifier value)
+85339-0,progesterone receptor,Positive (qualifier value)
+88020-3,NYHA heart failure class,Class I
+88020-3,NYHA heart failure class,Class II
+88020-3,NYHA heart failure class,Class III
+88020-3,NYHA heart failure class,Class IV
+88021-1,NYHA heart disease assessment,Objective evidence of minimal cardiovascular disease
+88021-1,NYHA heart disease assessment,Objective evidence of moderately severe cardiovascular disease
+88021-1,NYHA heart disease assessment,Objective evidence of severe cardiovascular disease
+88040-1,response to cancer treatment,Improving (qualifier value)
+88040-1,response to cancer treatment,Worsening (qualifier value)

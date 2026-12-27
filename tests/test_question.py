@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from tenfence.count import everyone, patients
-from tenfence.question import BadQuestion, english, key, parse, read_file
+from tenfence.question import TEXTS, BadQuestion, english, key, parse, read_file
 from tenfence.settings import QUESTIONS, Stop
 
 LAB = {"lab": "4548-4"}
@@ -39,7 +39,7 @@ def test_the_research_question_in_english(research_question):
      "have HbA1c results at or above 6 and below 6.25 % at age 40 to 50 on at least 2 different dates"),
     ({"start": {"drug": ["simvastatin", "atorvastatin"]}}, "started atorvastatin or simvastatin"),
     ({"has": [{"lab": "72166-2", "is": "Never smoker"}]},
-     'have at least 1 lab code 72166-2 result of "Never smoker" on any date'),
+     'have at least 1 smoking status result of "Never smoker" on any date'),
     ({"start": {"drug": "metformin"}, "has": [{**LAB, "when": "after", "within_days": 30}]},
      "started metformin and have at least 1 HbA1c result on a later day than the start "
      "and within 30 days of it"),
@@ -48,6 +48,11 @@ def test_the_research_question_in_english(research_question):
 ])
 def test_other_questions_in_english(raw, text):
     assert english(parse(raw, False)) == f"Patients who {text}."
+
+
+def test_every_text_lab_reads_back_by_name():
+    for lab, value in TEXTS:
+        assert "lab code" not in english(parse({"has": [{"lab": lab, "is": value}]}, True)), lab
 
 
 # Standard form

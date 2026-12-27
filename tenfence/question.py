@@ -13,6 +13,7 @@ DIAGNOSES = {row["code"]: row["name"] for row in rule_rows("diagnoses.csv")}
 GENERICS = {name for row in rule_rows("drugs.csv") for name in row["generic"].split("|")}
 LABS = {row["code"]: row for row in rule_rows("units.csv")}
 TEXTS = {(row["code"], row["value"]) for row in rule_rows("texts.csv")}
+LAB_NAMES = {row["code"]: row["name"] for row in rule_rows("units.csv") + rule_rows("texts.csv")}
 
 SEXES = {"F": "female", "M": "male"}
 RACES = ("asian", "black", "hawaiian", "native", "other", "white")
@@ -358,7 +359,7 @@ def names_text(block: Start | Has) -> str:
         if block.kind == "diagnosis":
             return f"{DIAGNOSES[name]} ({name})" if name in DIAGNOSES else f"diagnosis code {name}"
         if block.kind == "lab":
-            return LABS[name]["name"] if name in LABS else f"lab code {name}"
+            return LAB_NAMES.get(name, f"lab code {name}")
         return name if name in GENERICS else f"RxNorm code {name}"
     return " or ".join(words(name) for name in block.names)
 
