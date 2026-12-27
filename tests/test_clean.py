@@ -76,6 +76,7 @@ CASES = {
         "unit_label_fixed": {"CODE": "2885-2", "VALUE": "70", "UNITS": "g/dL"},
         "unit_converted": {"VALUE": "48", "UNITS": "mmol/mol"},
         "text_withheld": TEXT | {"VALUE": "Ann Smith"},
+        "age_in_scores": {"CODE": "QALY", "VALUE": "70.2", "UNITS": "a"},
         "type_fixed": {"TYPE": "Text"},
         "unit_not_checked": {"CODE": "99999-9"},
     }),
@@ -278,6 +279,14 @@ def test_a_value_nobody_can_ask_about_is_withheld(tmp_path):
         (None, None, None)]
     assert con.execute('SELECT action, rule, "column" FROM row_log').fetchall() == [
         ("withheld", "unit_not_checked", "VALUE")]
+
+
+def test_the_two_scores_that_add_up_to_an_age_lose_their_values(tmp_path):
+    con, counts = cleaned(tmp_path, observations=[RESULT | {"CODE": code, "VALUE": value, "UNITS": unit}
+        for code, value, unit in (("QALY", "70.2", "a"), ("DALY", "24.1", "a"), ("QOLS", "0.8", "{score}"))])
+    assert con.execute("SELECT code, number FROM clean_observations ORDER BY code").fetchall() == [
+        ("DALY", None), ("QALY", None), ("QOLS", 0.8)]
+    assert balance(con, counts)["observations"].kept == 3
 
 
 def test_counted_only_items_count_the_right_rows(tmp_path):

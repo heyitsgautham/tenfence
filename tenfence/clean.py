@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from tenfence.load import LAYOUT
 from tenfence.question import ETHNICITIES, RACES
-from tenfence.settings import CODE_SHAPES, Stop, rule_rows, shipped_codes
+from tenfence.settings import AGE_SCORES, CODE_SHAPES, Stop, rule_rows, shipped_codes
 from tenfence.store import make_table
 
 
@@ -127,6 +127,8 @@ RULES = {
              "The number is outside our range for its unit and fits exactly one other unit of this lab."),
         Rule("unit_converted", "repaired", "VALUE", "finding = 'unit_converted'",
              "The number was in another unit, so we converted it to the lab's standard unit."),
+        Rule("age_in_scores", "withheld", "VALUE", f"CODE IN {AGE_SCORES}",
+             "QALY and DALY add up to the patient's age, which we cap at 90, so we blank both."),
         Rule("text_withheld", "withheld", "VALUE",
              "kind = 'text' AND category IS NULL",
              "texts.csv does not list this text for this lab, so it could be anything, even a name."),
@@ -390,7 +392,8 @@ def clean_observations(con, labs: dict[str, dict[str, Unit]]) -> None:
         LEFT JOIN numbers ON lab = CODE AND label IS NOT DISTINCT FROM UNITS
                          AND written = CASE WHEN kind = 'numeric' THEN VALUE END
         LEFT JOIN texts ON text_code = CODE AND lower(category) = lower(VALUE)""")
-    keep_rows(con, "observations", """
+    keep_rows(con, "observations", f"""
         known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, birth, death, day,
-        DATE AS written_date, hash(VALUE) AS written_value, finding, number, unit,
+        DATE AS written_date, hash(VALUE) AS written_value, finding,
+        CASE WHEN CODE NOT IN {AGE_SCORES} THEN number END AS number, unit,
         CASE WHEN kind = 'text' THEN category END AS text_value""")

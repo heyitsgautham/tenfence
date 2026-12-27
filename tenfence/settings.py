@@ -17,6 +17,10 @@ LEDGER = Path(".tenfence/ledger.db")
 # What each kind of code looks like: SNOMED for diagnoses, RxNorm for drugs, LOINC or SNOMED for labs.
 CODE_SHAPES = {"diagnosis": "[0-9]{6,18}", "drug": "[0-9]{1,7}", "lab": "[0-9]{1,7}-[0-9]|[0-9]{6,18}"}
 
+# Years lived in health and years lost. In one visit they add up to about the patient's age, so
+# they would undo our cap at 90.
+AGE_SCORES = ("DALY", "QALY")
+
 
 class Stop(Exception):
     """Ends the command with a message for the user, so the message must never hold raw data."""

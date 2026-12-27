@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields
 from datetime import date
 from pathlib import Path
 
-from tenfence.settings import CODE_SHAPES, Stop, rule_rows
+from tenfence.settings import AGE_SCORES, CODE_SHAPES, Stop, rule_rows
 
 DIAGNOSES = {row["code"]: row["name"] for row in rule_rows("diagnoses.csv")}
 GENERICS = {name for row in rule_rows("drugs.csv") for name in row["generic"].split("|")}
@@ -235,6 +235,8 @@ def parse_has(block, where: str, has_start: bool, problems: list[str]) -> Has | 
     if not kind:
         return None
     names = values.pop(kind)
+    if set(names) & set(AGE_SCORES):
+        problems.append(f"{where}.lab can't be QALY or DALY, because they add up to the patient's age")
     if LIMITS.keys() & values.keys():
         if kind != "lab":
             problems.append(f"{where} can compare numbers only for a lab")

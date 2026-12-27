@@ -151,6 +151,12 @@ def test_limits_that_nothing_can_fit_are_not_a_question(raw):
     assert len(wrong.value.problems) == 1
 
 
+@pytest.mark.parametrize("change", [{"lab": "QALY"}, {"lab": ["DALY", "4548-4"], "above": 40}])
+def test_a_score_that_gives_away_the_age_is_not_a_question(change):
+    with pytest.raises(BadQuestion, match="add up to the patient's age"):
+        parse({"has": [change]}, dates_shifted=True)
+
+
 def test_limits_that_meet_are_a_question():
     parse({"start": {"drug": "metformin", "min_age": 40, "max_age": 40},
            "has": [{"lab": "4548-4", "at_least": 6, "at_most": 6}]}, dates_shifted=True)
