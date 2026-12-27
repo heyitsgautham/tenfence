@@ -2,14 +2,14 @@
 
 Gautham Krishna, Dumroo Hackathon 2026, Problem 3.
 Tenfence turns four raw patient files into one clean, private store that answers only "how many patients".
-Asked the brief's question, it says **66 patients**.
-A second program agrees. It shares no code, only the drug and code lists.
+It answers the brief's question with **66 patients**.
+A second program, which shares only the drug and code lists, agrees.
 
 ## Design
 
 **Clean.**
 Each of the 1,891,032 rows ends as kept, removed or rejected, and the run stops if the totals don't add up.
-Dates become YYYY-MM-DD as written, with no time zone change, and drug names become generic names from our own list.
+Dates become YYYY-MM-DD as written, and drugs get generic names from our own list.
 On this data we removed 1,249 repeated rows and rejected none.
 We blanked 70 end dates that came before the start, and 2,144 ECG recordings stored as text.
 We fixed 25,546 unit labels.
@@ -30,12 +30,15 @@ HbA1c of 48 mmol/mol becomes 6.5 %, but 48 labelled % is rejected, because we ca
 
 ## Several queries that reveal one person
 
-The brief asks for this in writing, and we also built it.
-Statistics calls the method query auditing.
-Our own part is using it here and showing the attack.
-The idea came from the brief's question.
+We also built this, although the brief asks only for writing.
+In 200 random studies of 15 ordinary questions, with nobody attacking, the under-10 rule alone gave away a small group in 15%.
+Tenfence did in none, as expected by design, and it refused 6% of the answers that rule gave.
+`check/measure_guard.py` repeats this.
+
 Above 5.7 gives 66 and above 5.8 gives 65, so two safe-looking counts point to one person.
 Pairs are not enough either: 27 women + 39 men above 5.7 - 65 above 5.8 = 1.
+The method is query auditing, described by Chin and Ozsoyoglu in "Auditing and Inference Control in Statistical Databases", IEEE Trans. Software Eng., 1982.
+What we can show is that it catches sums that count one person twice or more, that reply times are even, and the measurement.
 
 Tenfence remembers each study's questions, and refuses if:
 
@@ -50,7 +53,7 @@ A study closes after 15 answers or 40 refusals.
 ## Limits
 
 - **The store is not anonymous, so it stays with its owner.** Anyone with the raw files can match it back. Diagnosis codes and the days between them were enough for 3,519 of 3,539 patients.
-- We store ages of 90 and over as 90, but the dates in the store undo that for 524 of 525 patients.
+- We store ages of 90 and over as 90 and withhold two scores that gave them away, but the dates in the store still undo the cap for 524 of 525 patients.
 - **Refusals can lead to one person.** Here, "meniscus tear with anemia" and "without anemia" are both refused, and "meniscus tear" is 18, so each is 9. "Meniscus tear or childhood asthma, with anemia" is 10, so one person has asthma and anemia but no tear.
 - A sum of 10 or more can still cover fewer people, because it can count one person many times. In a test, eight conditions minus "any of the eight" gave 10, from 2 people.
 - The guard covers one study on one version of the data, so two people with separate studies can compare notes. It doesn't cover estimates from ranges, or what someone already knows.
@@ -75,10 +78,9 @@ Other AI agents then tried to break it, and the last round used models from thre
 | What the AI got wrong | What caught it | What we changed |
 |---|---|---|
 | A patient with no birth date was stored as 90 and passed "18 or over". We still got 66, as we do with no age rule. | A made-up test patient with a blank birth date | The age stays blank, and 26 made-up patients test the age, diabetes, cutoff and date rules |
-| The guard counted each person once, so four large counts got past it: 84 + 82 + 56 - 218 = 4. | A reviewer, on the real files | It also tries sums that count a person twice or more |
+| The guard counted each person once, so four large counts got past it: 84 + 82 + 56 - 218 = 4. | A reviewer, on the hackathon files | It also tries sums that count a person twice or more |
 | It planned to search the store's bytes for leaks. That finds 0 of 3,539 addresses, because the store is compressed. | Trying it on a file full of addresses | The scan reads every cell |
-| It kept any text that 10 patients share, so a name typed for 12 people would stay. | A reviewer | Only texts on a shipped list stay |
-| Some refusals came back sooner. After 14 answers, their speed told "0 people" from "1 to 9" in 36 of 36 tries. | A reviewer who timed them | Replies come at whole seconds, and the same test does no better than chance |
-| It used a standard code for high blood pressure that nobody in this data has. | A separate count on the raw files, 230 and not 0 | The question now uses the code in the files, 59621000 |
+| Some refusals came back sooner. After 14 answers, their speed told "0 people" from "1 to 9" in 36 of 36 tries. | A reviewer who timed them | Replies come at whole seconds. The same test is now no better than chance |
+| It capped ages at 90 but kept the scores QALY and DALY. They add up to about the age, and showed 91 or more for 414 patients. | LUMEN by UroojAslamm, a public entry here, which withholds them | We withhold both too |
 
 We rejected two of its ideas: answering when a question adds nobody new, which tells "0 people" apart from "1 to 9", and saying that the profile in our demo fits one patient, because it fits two.

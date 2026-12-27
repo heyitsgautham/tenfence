@@ -56,12 +56,28 @@ The run writes three files to `out/`:
 | File | What it holds |
 |---|---|
 | `clean.duckdb` | The clean store. It stays with the data owner |
-| `report.md` | Every rule for bad rows, why we have it, and how many rows it changed. It also counts what we kept as it was, and the patients whose rare race or ethnicity became "other" |
-| `row_log.csv` | One line each time a rule for bad rows rejected, removed, repaired or blanked something, with the rule's name and never the value |
+| `report.md` | Every rule that rejects, removes, repairs or blanks something in a row, why we have it, and how many rows it changed. It also counts what we kept as it was, and the patients whose rare race or ethnicity became "other" |
+| `row_log.csv` | One line each time one of those rules touched a row, with the rule's name and never the value |
 
 A line with a broken quote stops the run and names the file and the line, because we can't tell where the next rows begin.
 Dates must start with YYYY-MM-DD. We reject a row dated 01/05/2016, because that could be two different days.
 The secret key and the record of past questions sit in `.tenfence/`.
+
+### Which rules move the answer
+
+On the hackathon data, the age rule and the diabetes rule change nothing, so 66 alone can't show that they work.
+We therefore made up 26 test people, and there each change moves the answer.
+
+| Change to the question | Hackathon data | Test people |
+|---|---:|---:|
+| None | 66 | 14 |
+| No age rule | 66 | 17 |
+| No diabetes rule | 66 | 16 |
+| HbA1c of 5.7 counts too | 68 | 16 |
+| A test on the start day counts too | 70 | 16 |
+| A test on any date counts | 70 | 18 |
+
+`uv run pytest tests/test_answers.py` checks the last column.
 
 ### With pip
 
@@ -98,6 +114,7 @@ uv run tenfence run --data sample --out out-sample
 | `uv run tenfence serve` | Starts the question page and the API on `http://127.0.0.1:8000`. Add `--port 8100` to use another port |
 | `uv run tenfence serve --demo` | Adds the replay from the picture, on made-up patients |
 | `uv run tenfence serve --demo --synthetic-store out` | The same replay on your own store, as in the picture. Only for made-up patients |
+| `uv run python check/measure_guard.py --store out` | Measures what the guard stops and what it costs, in about 35 seconds |
 | `uv run pytest` | Runs the tests, which never need the hackathon data |
 
 `uv run tenfence run --help` lists the options, such as `--no-shift` to keep true dates.
@@ -129,6 +146,7 @@ Answer    229 patients
 Read the English sentence, because it says what the program understood.
 [questions/template.toml](questions/template.toml) shows every field.
 The codes, drug names and units it knows are in [tenfence/rules](tenfence/rules).
+It takes no question about QALY or DALY, because those two scores add up to about the patient's age, and we store no exact age from 90 up.
 `verify` has its own list of HbA1c units in [check/plain_check.py](check/plain_check.py), so an HbA1c unit that you add to `units.csv` needs the same edit there.
 `--study mine` starts a fresh record, so your earlier questions don't count against this one.
 
@@ -177,6 +195,23 @@ The web page and the API reply only at whole seconds, one count at a time, so th
 The limits are in [tenfence/rules/settings.toml](tenfence/rules/settings.toml).
 Use `run` again after you change the 10.
 
+## What the guard stops, and what it costs
+
+`check/measure_guard.py` plays 200 random studies of 15 ordinary questions on your store, and nobody in them attacks.
+A separate solver then looks for a group of 1 to 9 people that the answers give away.
+This is the result on the hackathon data:
+
+| | Only the under-10 rule | Tenfence |
+|---|---:|---:|
+| Studies that give away a small group | 30 of 200 | 0 of 200 |
+| Questions answered | 1,601 | 1,497 |
+
+So the simple rule leaks in 15% of the studies, and the guard refuses 104 of its 1,601 answers, or 6%.
+Read it with care.
+The guard is built to refuse such sums, so the 0 is what we expect and no surprise.
+In all 30 studies, one answer minus another was enough, so this says nothing about longer sums.
+Random questions are not real studies either.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -199,7 +234,7 @@ Use `run` again after you change the 10.
 | `tenfence/attack.py`, `broken.py`, `madeup.py` | The attack, the bad inputs and the made-up patients |
 | `tenfence/rules/` | Units, drug names, diagnosis names, allowed texts and the limits, as tables you can edit |
 | `questions/` | The research question, 12 more, and the template |
-| `check/` | The second program |
+| `check/` | The second program, and the measurement of the guard |
 | `tests/` | The tests |
 
 The code is under the MIT licence.
