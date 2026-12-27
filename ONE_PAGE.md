@@ -3,7 +3,7 @@
 Gautham Krishna, Dumroo Hackathon 2026, Problem 3.
 Tenfence turns four raw patient files into one clean, private store that answers only "how many patients".
 Asked the brief's question, it says **66 patients**.
-A second program with no shared code agrees.
+A second program agrees. It shares no code, only the drug and code lists.
 
 ## Design
 
@@ -15,8 +15,7 @@ We blanked 70 end dates that came before the start, and 2,144 ECG recordings sto
 We fixed 25,546 unit labels.
 Half are total protein marked g/dL with values of 60 to 80, which only fit g/L.
 Trust that label, and 177 patients with diabetes have a protein above 7.5. Fix it, and 153 do.
-`out/report.md` lists every rule that rejects, removes, repairs or blanks a row for bad data, with its reason and row count.
-It leaves out 9 patients whose rare race became "other".
+`out/report.md` lists every rule for bad rows, with its reason and row count, and the 9 patients whose rare race became "other".
 
 **Hide.**
 Names, addresses and every ID become made-up IDs from a secret key, so the same key gives the same IDs.
@@ -31,11 +30,12 @@ HbA1c of 48 mmol/mol becomes 6.5 %, but 48 labelled % is rejected, because we ca
 
 ## Several queries that reveal one person
 
-The brief asks for this in writing.
-We also built it, as our own feature.
-The idea came from asking the brief's question twice.
-Above 5.7 gives 66 and above 5.8 gives 65, so two counts that look safe point to one person.
-Checking pairs is not enough either: 27 women + 39 men above 5.7 - 65 above 5.8 = 1.
+The brief asks for this in writing, and we also built it.
+Statistics calls the method query auditing.
+Our own part is using it here and showing the attack.
+The idea came from the brief's question.
+Above 5.7 gives 66 and above 5.8 gives 65, so two safe-looking counts point to one person.
+Pairs are not enough either: 27 women + 39 men above 5.7 - 65 above 5.8 = 1.
 
 Tenfence remembers each study's questions, and refuses if:
 
@@ -51,25 +51,26 @@ A study closes after 15 answers or 40 refusals.
 
 - **The store is not anonymous, so it stays with its owner.** Anyone with the raw files can match it back. Diagnosis codes and the days between them were enough for 3,519 of 3,539 patients.
 - We store ages of 90 and over as 90, but the dates in the store undo that for 524 of 525 patients.
-- Refusals can add up. If women are refused, men are refused and both together are 18, then it's 9 and 9.
+- **Refusals can lead to one person.** Here, "meniscus tear with anemia" and "without anemia" are both refused, and "meniscus tear" is 18, so each is 9. "Meniscus tear or childhood asthma, with anemia" is 10, so one person has asthma and anemia but no tear.
+- A sum of 10 or more can still cover fewer people, because it can count one person many times. In a test, eight conditions minus "any of the eight" gave 10, from 2 people.
 - The guard covers one study on one version of the data, so two people with separate studies can compare notes. It doesn't cover estimates from ranges, or what someone already knows.
 - Web replies come at whole seconds, so their speed says little, except when a count takes about a second.
 - A broken quote stops the run and names the line.
 - It says no to some fair questions. "Men" is refused once the total and "women" are out, and a folder under 20 patients gets no answer.
-- On real patients, we could not print 66 and 65 side by side as we do here.
+- With real patients, we could not print both 66 and 65.
 
 ## Left out, and why
 
-- Questions in plain English through an AI model. A wrong reading gives a wrong count that looks right, so we read the question back in English instead.
-- Random noise on counts, because the brief wants one exact number.
-- Averages, charts and patient lists, because each is a new way to leak.
+- Plain-English questions through an AI model. A misread question gives a wrong count that looks right.
+- Random noise, because the brief wants an exact count.
+- Averages, charts and patient lists. Each can leak.
 - Logins and hosting. It runs on the owner's computer only.
 
 ## AI log
 
 AI agents (Claude) drafted plans, then wrote the code, the tests and this page.
 Gautham Krishna chose the problem and approved the plan.
-Three other agents reviewed the result without seeing our reasoning, and tried to break it.
+Other AI agents then tried to break it, and the last round used models from three companies.
 
 | What the AI got wrong | What caught it | What we changed |
 |---|---|---|
@@ -77,7 +78,7 @@ Three other agents reviewed the result without seeing our reasoning, and tried t
 | The guard counted each person once, so four large counts got past it: 84 + 82 + 56 - 218 = 4. | A reviewer, on the real files | It also tries sums that count a person twice or more |
 | It planned to search the store's bytes for leaks. That finds 0 of 3,539 addresses, because the store is compressed. | Trying it on a file full of addresses | The scan reads every cell |
 | It kept any text that 10 patients share, so a name typed for 12 people would stay. | A reviewer | Only texts on a shipped list stay |
-| Some refusals came back sooner. After 14 answers, their speed told "0 people" from "1 to 9" in 36 of 36 tries. | A reviewer who timed them | Replies come at whole seconds, and the same test gets 20 of 36, which is chance |
+| Some refusals came back sooner. After 14 answers, their speed told "0 people" from "1 to 9" in 36 of 36 tries. | A reviewer who timed them | Replies come at whole seconds, and the same test does no better than chance |
 | It used a standard code for high blood pressure that nobody in this data has. | A separate count on the raw files, 230 and not 0 | The question now uses the code in the files, 59621000 |
 
 We rejected two of its ideas: answering when a question adds nobody new, which tells "0 people" apart from "1 to 9", and saying that the profile in our demo fits one patient, because it fits two.

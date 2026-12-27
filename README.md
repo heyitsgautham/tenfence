@@ -56,10 +56,11 @@ The run writes three files to `out/`:
 | File | What it holds |
 |---|---|
 | `clean.duckdb` | The clean store. It stays with the data owner |
-| `report.md` | Every rule for bad rows, why we have it, and how many rows it changed |
+| `report.md` | Every rule for bad rows, why we have it, and how many rows it changed. It also counts what we kept as it was, and the patients whose rare race or ethnicity became "other" |
 | `row_log.csv` | One line each time a rule for bad rows rejected, removed, repaired or blanked something, with the rule's name and never the value |
 
 A line with a broken quote stops the run and names the file and the line, because we can't tell where the next rows begin.
+Dates must start with YYYY-MM-DD. We reject a row dated 01/05/2016, because that could be two different days.
 The secret key and the record of past questions sit in `.tenfence/`.
 
 ### With pip
@@ -92,7 +93,7 @@ uv run tenfence run --data sample --out out-sample
 |---|---|
 | `uv run tenfence ask questions/diabetes-never-metformin.toml` | Answers or refuses one question |
 | `uv run tenfence break` | Feeds in 16 bad inputs and shows the expected and the actual response to each |
-| `uv run tenfence verify --data data/coherent-clinical-data-csv` | Counts again with a second program that shares no code, and compares |
+| `uv run tenfence verify --data data/coherent-clinical-data-csv` | Counts again with a second program and compares. The two share no code, but both read the same drug and code lists |
 | `uv run tenfence attack` | Runs the attack from the picture on made-up patients, as text |
 | `uv run tenfence serve` | Starts the question page and the API on `http://127.0.0.1:8000`. Add `--port 8100` to use another port |
 | `uv run tenfence serve --demo` | Adds the replay from the picture, on made-up patients |
@@ -136,6 +137,8 @@ The API takes the same question as JSON while `serve` is running:
 ```sh
 curl -X POST http://127.0.0.1:8000/count -H "Content-Type: application/json" -d '{"has": [{"diagnosis": "44054006"}]}'
 ```
+
+You can also try it in the browser at `http://127.0.0.1:8000/docs`, which needs internet to load.
 
 ## When a count is refused
 
