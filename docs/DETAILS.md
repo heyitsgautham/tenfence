@@ -15,6 +15,17 @@ We blanked 70 end dates that came before the start, and 2,144 ECG recordings sto
 We fixed 25,546 unit labels.
 Half are total protein marked g/dL with values of 60 to 80, which only fit g/L.
 Trust that label, and 177 patients with diabetes have a protein above 7.5. Fix it, and 153 do.
+These are the rules that touched a row in this data.
+Every other rule, such as an unknown patient or an impossible date, found 0.
+
+| Rule | What we do | Rows | Why |
+|---|---|---:|---|
+| Repeated row | Removed | 1,249 | Every column equals an earlier row |
+| Wrong unit label | Repaired | 25,546 | The number is outside our range for its unit and fits exactly one other unit of the lab |
+| End date that can't be right | Blanked | 70 | It comes before the start |
+| QALY and DALY | Withheld | 46,354 | The two add up to about the patient's age |
+| Text that isn't on our list | Withheld | 2,144 | All are ECG recordings, and unlisted text could be a name |
+
 Every lab and drug in this data is on our lists, and no drug has a name and a code that disagree.
 `out/report.md` lists every rule for bad rows, with its reason and row count, and the 9 patients whose rare race became "other".
 
@@ -62,6 +73,7 @@ A study closes after 15 answers or 40 refusals.
 - A broken quote stops the run and names the line.
 - It says no to some fair questions. "Men" is refused once the total and "women" are out, and a folder under 20 patients gets no answer.
 - With real patients, we could not print both 66 and 65.
+- It keeps the raw rows in memory, so that they never touch the disk. This data needs about 2.4 GB, and a much larger folder needs a larger computer.
 
 ## Left out, and why
 
