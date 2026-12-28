@@ -60,6 +60,28 @@ pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; padding: .8
 #history ol { list-style: none; padding: 0; }
 #history li b { text-align: right; }
 
+/* The second form, which stays closed until someone asks for it */
+#open-other { margin-left: .8rem; }
+#other { margin-top: 1.6rem; padding-top: 1.6rem; border-top: 1px solid var(--line); }
+#other h2 + p { margin-bottom: 1rem; }
+#other fieldset { min-width: 0; padding: .8rem 0 1.1rem; border: 0; border-top: 1px solid var(--line); }
+#other legend { float: left; width: 100%; margin-bottom: .5rem; padding: 0; font-weight: bold; }
+#other legend + * { clear: both; }
+#other .fields { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem 1rem; }
+#other .fields + .fields { margin-top: .7rem; }
+#other .fields .fields { margin: 0; }
+#other .fields:empty { display: none; }
+#other .fields .row { flex-basis: 100%; }
+#other label { display: grid; gap: .15rem; font-size: .9rem; }
+#other select, #other label input { height: 2.6rem; max-width: 100%; padding: 0 .6rem; border: 1px solid var(--refused);
+  border-radius: 4px; background: #fff; color: inherit; font: inherit; font-size: 1rem; }
+#other input:disabled { border-color: var(--line); background: var(--paper); }
+#other input[inputmode] { width: 6.5rem; }
+#other .name { flex: 0 1 22rem; }
+#other .name input { width: 100%; }
+#other .fields button { height: 2.6rem; padding-block: 0; }
+#other .end { display: flex; flex-wrap: wrap; gap: .8rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+
 /* Screen 2, Replay */
 .bar { position: sticky; top: 0; background: var(--paper); border-block: 1px solid var(--line); }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .8rem; padding-block: .6rem; }
@@ -89,6 +111,10 @@ td.latest { font-weight: bold; }
 @media (max-width: 760px) {
   #ask { padding-top: 1rem; }
   #ask h1 { font-size: 1.6rem; }
+  #open-other { padding-inline: .7rem; }
+  #other label { flex: 1 1 8rem; }
+  #other .name { flex-basis: 100%; }
+  #other input[inputmode] { width: 100%; }
   #history li { grid-template-columns: 1fr 5.5rem; gap: 1rem; }
   .bar p { order: -1; margin: 0; }
   .bar button { flex: 1; padding-inline: .5rem; }
@@ -120,6 +146,29 @@ td.latest { font-weight: bold; }
       <span><input name="cutoff" value="5.7" aria-label="HbA1c cutoff in percent" inputmode="decimal" autocomplete="off"> %?</span>
     </h1>
     <button class="main">Count patients</button>
+    <button type="button" id="open-other" aria-expanded="false" aria-controls="other">Ask something else</button>
+  </form>
+
+  <form id="other" hidden novalidate>
+    <h2>Ask something else</h2>
+    <p>Fill in only what you need. A patient counts when everything you fill in is true.</p>
+    <fieldset>
+      <legend>Who they are</legend>
+      <div class="fields">
+        <label>Sex <select name="sex"></select></label>
+        <label>Race <select name="race"></select></label>
+        <label>Ethnicity <select name="ethnicity"></select></label>
+      </div>
+    </fieldset>
+    <fieldset id="start"><legend>What happened first, if the order matters</legend></fieldset>
+    <div id="conditions"></div>
+    <div class="end">
+      <button class="main">Count patients</button>
+      <button type="button" id="add">Add a condition</button>
+    </div>
+    <datalist id="diagnosis-names"></datalist>
+    <datalist id="drug-names"></datalist>
+    <datalist id="lab-names"></datalist>
   </form>
 
   <div id="reply" aria-live="polite" hidden>
@@ -180,7 +229,7 @@ let waiting = false;
 /* Send a number as a number, and anything else as typed, so the server can say what is wrong. */
 const typed = text => text.trim() && Number.isFinite(Number(text)) ? Number(text) : text;
 
-function show(reply) {
+function show(reply, words = problem => FIELD_HELP[problem.split(" ")[0]] || problem) {
   const result = $("#result");
   const answered = reply.status === "answered";
   result.className = answered ? "answered" : "refused words";
@@ -188,8 +237,7 @@ function show(reply) {
   if (answered) result.append(make("small", " patients"));
   // The heading already says "No count given", so don't repeat it in the message.
   $("#message").textContent = (reply.message || "").replace(NO_COUNT + ". ", "");
-  $("#problems").replaceChildren(...(reply.problems || []).map(
-    problem => make("li", FIELD_HELP[problem.split(" ")[0]] || problem)));
+  $("#problems").replaceChildren(...(reply.problems || []).map(problem => make("li", words(problem))));
   $("#read-back").textContent = joined(reply.question || "");
   $("#reply").hidden = false;
 }
@@ -208,16 +256,21 @@ async function showHistory() {
   if (!history.asked.length) $("#history ol").append(make("li", "Nothing yet."));
 }
 
-$("form").addEventListener("submit", async event => {
+$("form").addEventListener("submit", event => {
   event.preventDefault();
-  if (waiting) return;
-  waiting = true;
   const fields = event.target.elements;
   const question = {
     start: {drug: fields.drug.value.trim().toLowerCase(), min_age: typed(fields.age.value)},
     has: [{diagnosis: "44054006"},
           {lab: "4548-4", above: typed(fields.cutoff.value), when: "after"}],
   };
+  count(question);
+});
+
+/* Send one question and show the reply. `words` turns a problem from the server into plain words. */
+async function count(question, words) {
+  if (waiting) return;
+  waiting = true;
   $("#sent").textContent = JSON.stringify(question, null, 1).replace(/\n\s*/g, " ");
   const slow = setTimeout(() => {
     show({});
@@ -232,13 +285,233 @@ $("form").addEventListener("submit", async event => {
     const reply = await response.json();
     if (reply.status === "error") reply.message = "Tenfence gave no count, and the details are hidden because they can hold patient data.";
     clearTimeout(slow);
-    show(reply);
+    show(reply, words);
     await showHistory();
   } catch {
     clearTimeout(slow);
     show({message: "The page can't reach Tenfence. Check that tenfence serve is still running."});
   }
   waiting = false;
+}
+
+// The second form. It builds the same JSON that anyone can send to /count.
+
+const KINDS = {diagnosis: "a diagnosis", drug: "a drug", lab: "a lab result"};
+const LIMITS = {above: "above", at_least: "at or above", below: "below", at_most: "at or below"};
+const WHEN = {any: "on any date", after: "after the first event", on_or_after: "that day or after",
+              before: "before the first event", on_or_before: "that day or before"};
+const FIELD_WORDS = {min_age: "lowest age", max_age: "highest age", within_days: "days", min_times: "number of dates",
+                     on_or_after: "on or after", before: "before", ...LIMITS};
+let lists;
+
+/* Make a label with its field inside. Every field is found again by its name. */
+function field(text, name, control = make("input")) {
+  const label = make("label", text);
+  control.name = name;
+  control.autocomplete = "off";
+  label.append(control);
+  return label;
+}
+
+function numberField(text, name) {
+  const label = field(text, name);
+  label.lastChild.inputMode = "decimal";
+  return label;
+}
+
+function choices(options, select = make("select")) {
+  select.replaceChildren(...Object.entries(options).map(([value, text]) => new Option(text, value)));
+  return select;
+}
+
+/* Two labs share a name, so the list adds their codes to tell them apart. */
+const shownName = (kind, item) =>
+  lists[kind].filter(other => other.name === item.name).length > 1 ? `${item.name} (${item.code})` : item.name;
+
+/* Find what someone picked or typed, or nothing if it isn't in the list. */
+const find = (kind, text) => lists[kind].find(
+  item => [item.name, item.code, shownName(kind, item)].some(name => name.toLowerCase() === text.trim().toLowerCase()));
+
+/* Finish a half-typed name when only one name in the list holds it, so the reader sees what will be asked. */
+function complete(kind, input) {
+  const text = input.value.trim().toLowerCase();
+  const close = lists[kind].filter(item => item.name.toLowerCase().includes(text));
+  if (text && !find(kind, text) && close.length === 1) input.value = shownName(kind, close[0]);
+}
+
+/* Draw the fields that fit the chosen kind of record. A change of kind starts them again. */
+function drawRecord(box, isStart) {
+  const kind = $("[name=kind]", box).value;
+  const rest = $(".rest", box);
+  rest.replaceChildren();
+  if (!kind) return;
+
+  const addName = () => {
+    const label = field($(".name", rest) ? "or" : "Name, type to search", "name");
+    label.className = "name";
+    label.lastChild.setAttribute("list", `${kind}-names`);
+    label.lastChild.addEventListener("input", drawResult);
+    label.lastChild.addEventListener("change", event => {
+      complete(kind, event.target);
+      drawResult();
+    });
+    const last = [...rest.querySelectorAll(".name")].at(-1);
+    if (last) last.after(label); else rest.append(label);
+    return label.lastChild;
+  };
+  const result = make("div", "", "fields");
+  // A lab with numbers gets limits in its own unit, and a lab with words gets a list of them.
+  function drawResult() {
+    const lab = kind === "lab" && find("lab", $("[name=name]", rest).value);
+    if (result.dataset.lab === (lab?.code || "")) return;
+    result.dataset.lab = lab?.code || "";
+    result.replaceChildren();
+    if (lab?.number) {
+      const {above, at_least, below, at_most} = LIMITS;
+      for (const [text, name, words] of [["Low end", "low", {above, at_least}], ["High end", "high", {below, at_most}]]) {
+        const end = field(text, name, choices({"": "no limit", ...words}));
+        const limit = numberField(lab.unit ? `Limit in ${lab.unit}` : "Limit", `${name}-limit`);
+        // A number without "above" or "below" would be dropped, so it can't be typed yet.
+        limit.lastChild.disabled = true;
+        end.lastChild.addEventListener("change", () => { limit.lastChild.disabled = !end.lastChild.value; });
+        result.append(end, limit);
+      }
+    } else if (lab) {
+      result.append(field("Result", "is", choices({"": "any result", ...Object.fromEntries(lab.texts.map(text => [text, text]))})));
+    }
+  }
+
+  addName();
+  const more = make("button", "Or another name");
+  more.type = "button";
+  more.addEventListener("click", () => {
+    addName().focus();
+    more.hidden = rest.querySelectorAll(".name").length >= 10;
+  });
+  const row = make("div", "", "fields row");
+  rest.append(more, result, row);
+  row.append(numberField("Lowest age then", "min_age"), numberField("Highest age then", "max_age"));
+  if (!isStart) {
+    row.append(field("When", "when", choices(WHEN)), numberField("Within this many days", "within_days"),
+               numberField("On at least this many dates", "min_times"));
+  } else if (lists.calendar) {
+    for (const [text, name] of [["On or after", "on_or_after"], ["Before", "before"]]) {
+      const label = field(text, name);
+      label.lastChild.type = "date";
+      row.append(label);
+    }
+  }
+}
+
+function drawBox(box, first, isStart) {
+  const top = make("div", "", "fields");
+  top.append(...first);
+  const rest = make("div", "", "fields rest");
+  box.append(top, rest);
+  $("[name=kind]", box).addEventListener("change", () => drawRecord(box, isStart));
+  drawRecord(box, isStart);
+}
+
+function addCondition() {
+  const box = make("fieldset");
+  box.append(make("legend"));
+  const remove = make("button", "Remove");
+  remove.type = "button";
+  remove.addEventListener("click", () => {
+    box.remove();
+    nameConditions();
+    $("#add").focus();
+  });
+  drawBox(box, [field("They", "absent", choices({"": "have", yes: "do not have"})),
+                field("Kind", "kind", choices(KINDS)), remove], false);
+  $("#conditions").append(box);
+  nameConditions();
+  return box;
+}
+
+function nameConditions() {
+  const boxes = $("#conditions").children;
+  [...boxes].forEach((box, i) => {
+    $("legend", box).textContent = `Condition ${i + 1}`;
+    $(".fields button", box).setAttribute("aria-label", `Remove condition ${i + 1}`);
+  });
+  $("#add").hidden = boxes.length >= 8;
+}
+
+/* Turn one box of fields into one block of the question, and leave out what is empty. */
+function readBlock(box) {
+  const value = name => $(`[name=${name}]`, box)?.value.trim() || "";
+  const kind = value("kind");
+  const block = {};
+  const names = [...box.querySelectorAll("[name=name]")].map(input => input.value.trim()).filter(Boolean);
+  block[kind] = names.map(name => find(kind, name)?.code ?? name);
+  if (names.length === 1) block[kind] = block[kind][0];
+  for (const end of ["low", "high"]) if (value(end)) block[value(end)] = typed(value(`${end}-limit`));
+  for (const name of ["is", "on_or_after", "before"]) if (value(name)) block[name] = value(name);
+  for (const name of ["min_age", "max_age", "within_days", "min_times"]) if (value(name)) block[name] = typed(value(name));
+  if (value("when") && value("when") !== "any") block.when = value("when");
+  if (value("absent")) block.absent = true;
+  return block;
+}
+
+/* Say a problem in the words of this form, such as "Condition 2, lowest age must be ...". */
+function otherWords(problem, boxes) {
+  const found = problem.match(/^(?:start|has\[(\d+)\])\.?(\w*) (.*)$/);
+  if (!found) return "Fill in at least one thing to ask about.";
+  const [, number, name, rest] = found;
+  const where = number ? $("legend", boxes[number]).textContent : "What happened first";
+  if (rest.startsWith("mixes")) return `${where}, these labs use different units, so one limit can't fit them all.`;
+  if (name in KINDS) return `${where}, pick each name from the list.`;
+  if (name === "is") return `${where}, pick a result that every lab here can have.`;
+  if (name === "when") return `${where} needs something under "What happened first" to compare with.`;
+  if (name === "within_days" && rest.startsWith("needs")) return `${where}, "Within this many days" needs "before" or "after the first event".`;
+  const plain = rest.replace(/\w+/g, word => FIELD_WORDS[word] || word);
+  return `${where}, ${FIELD_WORDS[name] || ""} ${plain}.`;
+}
+
+$("#open-other").addEventListener("click", async () => {
+  const form = $("#other");
+  if (!lists) {
+    try {
+      const response = await fetch("/lists");
+      if (!response.ok) throw new Error();
+      lists = await response.json();
+    } catch {
+      show({message: "The page can't reach Tenfence. Check that tenfence serve is still running."});
+      return;
+    }
+    const same = names => Object.fromEntries(names.map(name => [name, name]));
+    choices({"": "any", ...lists.sex}, $("[name=sex]", form));
+    choices({"": "any", ...same(lists.race)}, $("[name=race]", form));
+    choices({"": "any", ...same(lists.ethnicity)}, $("[name=ethnicity]", form));
+    for (const kind in KINDS) {
+      $(`#${kind}-names`).replaceChildren(...lists[kind].map(item => new Option("", shownName(kind, item))));
+    }
+    drawBox($("#start"), [field("First", "kind", choices({"": "nothing, the order doesn't matter", ...KINDS}))], true);
+    addCondition();
+  }
+  form.hidden = !form.hidden;
+  $("#open-other").setAttribute("aria-expanded", !form.hidden);
+  if (!form.hidden) $("select", form).focus();
+});
+
+$("#add").addEventListener("click", () => $("select", addCondition()).focus());
+
+$("#other").addEventListener("submit", async event => {
+  event.preventDefault();
+  const question = {};
+  const patient = {};
+  for (const name of ["sex", "race", "ethnicity"]) {
+    const value = $(`[name=${name}]`, event.target).value;
+    if (value) patient[name] = value;
+  }
+  if (Object.keys(patient).length) question.patient = patient;
+  if ($("#start [name=kind]").value) question.start = readBlock($("#start"));
+  // A condition that nobody touched is not part of the question.
+  const boxes = [...$("#conditions").children].filter(box => JSON.stringify(readBlock(box)) !== '{"diagnosis":[]}');
+  if (boxes.length) question.has = boxes.map(readBlock);
+  await count(question, problem => otherWords(problem, boxes));
+  $("#reply").scrollIntoView({block: "nearest"});
 });
 
 // Screen 2, Replay. Every number and fact below comes from /demo/attack.

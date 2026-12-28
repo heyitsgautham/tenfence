@@ -2,9 +2,12 @@
 # A patient counts when they fit the start block, the patient block and every has block.
 # As it stands, this asks how many patients have type 2 diabetes.
 
-# [start]                        # the earliest dated record of this drug or diagnosis
+# [start]                        # the earliest dated record of this drug, diagnosis or lab
 # drug = "metformin"             # a generic name in small letters, or an RxNorm code
-# diagnosis = "44054006"         # or a SNOMED code. Use only one of the two, and a list means any
+# diagnosis = "44054006"         # or a SNOMED code
+# lab = "18262-6"                # or a lab code. Use only one of the three, and a list means any
+# above = 130                    # only for a lab, so the start is the first LDL cholesterol above 130.
+#                                # at_least, below, at_most and `is` work here too, as in the lab blocks below
 # min_age = 18                   # age on that day, 0 to 90
 # max_age = 64
 # on_or_after = 2015-01-01       # only on a store built with --no-shift

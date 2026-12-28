@@ -21,6 +21,9 @@ CODE_SHAPES = {"diagnosis": "[0-9]{6,18}", "drug": "[0-9]{1,7}", "lab": "[0-9]{1
 AGE_SCORES = ("DALY", "QALY")
 
 
+MAX_MIN_COUNT = 32_767  # the guard counts up to this limit in 16-bit numbers
+
+
 def key_path(out: Path) -> Path:
     return out.resolve().parent / PRIVATE / "key"
 
@@ -60,6 +63,8 @@ def load_settings(path: Path = RULES / "settings.toml") -> Settings:
         # type() and not isinstance(), because Python counts true as the whole number 1.
         if type(value) is not int or value < 1:
             raise Stop(f"{name} in {path.name} must be a whole number above 0.")
+    if values["min_count"] > MAX_MIN_COUNT:
+        raise Stop(f"min_count in {path.name} must be {MAX_MIN_COUNT:,} or less.")
     return Settings(**values)
 
 

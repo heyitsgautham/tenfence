@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tenfence.ledger import answers_left, ask, open_ledger, parse_saved, saved_questions, store_info
-from tenfence.question import BadQuestion, english, read_file
+from tenfence.question import BadQuestion, english, lists, read_file
 from tenfence.settings import PACKAGE, QUESTIONS, Settings, Stop
 
 MAX_BODY = 64 * 1024  # bytes, far more than any real question needs
@@ -88,6 +88,12 @@ def make_app(
             for row in saved.values()
         ]
         return {"asked": past[::-1], "answers_left": answers_left(saved, settings)}
+
+    @app.get("/lists")
+    def names():
+        """The names the page's second form offers, and whether calendar dates can be asked about."""
+        with con.cursor() as cursor:
+            return {**lists(), "calendar": not store_info(cursor)[1]}
 
     if demo:
         @app.get("/demo/attack")

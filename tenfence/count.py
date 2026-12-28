@@ -37,14 +37,14 @@ def patients(con, question: Question, schema: str = "main") -> frozenset[str]:
 
 def started(con, start: Start, schema: str) -> frozenset[str]:
     """Return the patients whose first matching record fits the start block."""
-    first_days, names = start_days(start, schema)
-    where, values = conditions_sql({
+    first_days, values = start_days(start, schema)
+    where, limits = conditions_sql({
         "start_age >=": start.min_age,
         "start_age <=": start.max_age,
         "start_day >=": start.on_or_after,
         "start_day <": start.before,
     })
-    return ids(con, f"SELECT patient_id FROM ({first_days}) WHERE {where}", names + values)
+    return ids(con, f"SELECT patient_id FROM ({first_days}) WHERE {where}", values + limits)
 
 
 def having(con, has: Has, start: Start | None, schema: str) -> frozenset[str]:
@@ -56,11 +56,7 @@ def having(con, has: Has, start: Start | None, schema: str) -> frozenset[str]:
         sql += f" JOIN ({first_days}) USING (patient_id)"
     # A blank day, age or value fails every test on it, so that record doesn't match.
     where, limits = conditions_sql({
-        "text_value =": has.text,
-        "value >": has.above,
-        "value >=": has.at_least,
-        "value <": has.below,
-        "value <=": has.at_most,
+        **result_limits(has),
         f"{age} >=": has.min_age,
         f"{age} <=": has.max_age,
         f"abs({day} - start_day) <=": has.within_days,
@@ -81,9 +77,16 @@ def start_days(start: Start, schema: str) -> tuple[str, list]:
     """Return SQL for each patient's earliest dated record that matches, and its values."""
     table, day, age = RECORDS[start.kind]
     named, names = names_sql(start.kind, start.names)
+    where, limits = conditions_sql(result_limits(start))
     # A patient's lowest age is the age on their earliest day.
     return (f"SELECT patient_id, min({day}) AS start_day, min({age}) AS start_age"
-            f" FROM {schema}.{table} WHERE {day} IS NOT NULL AND {named} GROUP BY patient_id"), names
+            f" FROM {schema}.{table} WHERE {day} IS NOT NULL AND {named} AND {where} GROUP BY patient_id"), names + limits
+
+
+def result_limits(block: Start | Has) -> dict:
+    """Return the tests on a lab's result, which are all empty for a drug or a diagnosis."""
+    return {"text_value =": block.text, "value >": block.above, "value >=": block.at_least,
+            "value <": block.below, "value <=": block.at_most}
 
 
 def names_sql(kind: str, names: tuple[str, ...]) -> tuple[str, list]:

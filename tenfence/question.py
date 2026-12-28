@@ -30,6 +30,20 @@ MAX_BLOCKS = 8
 MAX_NAMES = 10
 
 
+def lists() -> dict:
+    """Return every name a question can use, for the page's form. All of it is from the rule files."""
+    labs = []
+    for code, name in LAB_NAMES.items():
+        if code not in AGE_SCORES:
+            unit = LABS[code]["unit"] if code in LABS else ""
+            labs.append({"code": code, "name": name, "number": code in LABS,
+                         "unit": "" if unit.startswith("{") else unit,
+                         "texts": sorted(value for lab, value in TEXTS if lab == code)})
+    return {"diagnosis": [{"code": code, "name": name} for code, name in DIAGNOSES.items()],
+            "drug": [{"code": name, "name": name} for name in sorted(GENERICS)],
+            "lab": labs, "sex": SEXES, "race": RACES, "ethnicity": ETHNICITIES}
+
+
 class BadQuestion(Exception):
     """The question breaks the format, and problems lists every reason."""
 
@@ -40,10 +54,15 @@ class BadQuestion(Exception):
 
 @dataclass(frozen=True)
 class Start:
-    """The start event, which is the earliest dated row that matches."""
+    """The start event, which is the earliest dated row that fits the name, the text and the limits."""
 
-    kind: str  # "drug" or "diagnosis"
+    kind: str  # "drug", "diagnosis" or "lab"
     names: tuple[str, ...]  # any one of these generic names or codes, in sorted order
+    text: str | None = None  # this and the four limits are for a lab, as in Has
+    above: float | None = None
+    at_least: float | None = None
+    below: float | None = None
+    at_most: float | None = None
     min_age: int | None = None
     max_age: int | None = None
     on_or_after: date | None = None
@@ -174,15 +193,12 @@ drug = code("drug", GENERICS,
 diagnosis = code("diagnosis", (), "a SNOMED code of 6 to 18 digits, in quotes")
 lab = code("lab", LABS, 'a lab code such as "4548-4", in quotes')
 AGES = {"min_age": whole(0, 90), "max_age": whole(0, 90)}
-START_FIELDS = {"drug": list_of(drug), "diagnosis": list_of(diagnosis), **AGES,
-                "on_or_after": day, "before": day}
+RECORD_FIELDS = {"diagnosis": list_of(diagnosis), "drug": list_of(drug), "lab": list_of(lab),
+                 "is": text, **dict.fromkeys(LIMITS, number)}
+START_FIELDS = {**RECORD_FIELDS, **AGES, "on_or_after": day, "before": day}
 PATIENT_FIELDS = {"sex": one_of(SEXES), "race": one_of(RACES), "ethnicity": one_of(ETHNICITIES)}
 HAS_FIELDS = {
-    "diagnosis": list_of(diagnosis),
-    "drug": list_of(drug),
-    "lab": list_of(lab),
-    "is": text,
-    **dict.fromkeys(LIMITS, number),
+    **RECORD_FIELDS,
     "when": one_of(WHEN),
     "within_days": whole(1, 36500),
     **AGES,
@@ -218,22 +234,28 @@ def parse(raw: dict, dates_shifted: bool) -> Question:
 
 def parse_start(block, dates_shifted: bool, problems: list[str]) -> Start | None:
     values = read_block(block, "start", START_FIELDS, problems)
-    kind = only_kind(block, values, "start", ("drug", "diagnosis"), problems)
+    kind, names = parse_record(block, values, "start", problems)
     if dates_shifted and ("on_or_after" in values or "before" in values):
         problems.append("start can't use calendar dates, because this store has shifted dates. "
                         "Its owner can build it again with --no-shift")
-    return Start(kind, values.pop(kind), **values) if kind else None
+    return Start(kind, names, **values) if kind else None
 
 
 def parse_has(block, where: str, has_start: bool, problems: list[str]) -> Has | None:
     values = read_block(block, where, HAS_FIELDS, problems)
-    kind = only_kind(block, values, where, ("diagnosis", "drug", "lab"), problems)
+    kind, names = parse_record(block, values, where, problems)
     if values.get("when", "any") != "any" and not has_start:
         problems.append(f"{where}.when needs a start block to compare with")
     if "within_days" in values and values.get("when") not in ("after", "before"):
         problems.append(f'{where}.within_days needs when = "after" or "before"')
+    return Has(kind, names, **values) if kind else None
+
+
+def parse_record(block, values: dict, where: str, problems: list[str]) -> tuple[str | None, tuple]:
+    """Take the kind and the names out of values, and check what may be asked about them."""
+    kind = only_kind(block, values, where, ("diagnosis", "drug", "lab"), problems)
     if not kind:
-        return None
+        return None, ()
     names = values.pop(kind)
     if set(names) & set(AGE_SCORES):
         problems.append(f"{where}.lab can't be QALY or DALY, because they add up to the patient's age")
@@ -249,7 +271,7 @@ def parse_has(block, where: str, has_start: bool, problems: list[str]) -> Has | 
         values["text"] = values.pop("is")
         if kind != "lab" or not all((name, values["text"]) in TEXTS for name in names):
             problems.append(f"{where}.is isn't a value of this lab in rules/texts.csv")
-    return Has(kind, names, **values)
+    return kind, names
 
 
 def check_room(values: dict, where: str, problems: list[str]) -> None:
@@ -320,8 +342,12 @@ def english(question: Question) -> str:
 
 
 def start_text(start: Start) -> str:
-    verb = "started" if start.kind == "drug" else "were first diagnosed with"
-    text = f"{verb} {names_text(start)}{age_text(start)}"
+    names = names_text(start)
+    if start.kind == "lab":
+        text = f"had a first {names} result{result_text(start)}"
+    else:
+        text = f"{'started' if start.kind == 'drug' else 'were first diagnosed with'} {names}"
+    text += age_text(start)
     if start.on_or_after:
         text += f" on or after {start.on_or_after}"
     if start.before:
@@ -338,15 +364,8 @@ def patient_text(patient: PatientRule) -> str:
 def has_text(has: Has) -> str:
     names = names_text(has)
     if has.kind == "lab":
-        limits = [f"{words} {number_text(getattr(has, field))}"
-                  for field, words in LIMITS.items() if getattr(has, field) is not None]
         text = f"at least 1 {names} result" if has.min_times == 1 else f"{names} results"
-        if has.text:
-            text += f' of "{has.text}"'
-        if limits:
-            unit = LABS[has.names[0]]["unit"]
-            # A unit such as {score} is only a label for a plain count.
-            text += f" {' and '.join(limits)}" + ("" if unit.startswith("{") else f" {unit}")
+        text += result_text(has)
     elif has.kind == "drug":
         text = f"a prescription for {names}"
     else:
@@ -359,6 +378,17 @@ def has_text(has: Has) -> str:
     if has.within_days:
         text += f" and within {has.within_days} day{'s' if has.within_days > 1 else ''} of it"
     return ("do not have " if has.absent else "have ") + text
+
+
+def result_text(block: Start | Has) -> str:
+    text = f' of "{block.text}"' if block.text else ""
+    limits = [f"{words} {number_text(getattr(block, field))}"
+              for field, words in LIMITS.items() if getattr(block, field) is not None]
+    if limits:
+        unit = LABS[block.names[0]]["unit"]
+        # A unit such as {score} is only a label for a plain count.
+        text += f" {' and '.join(limits)}" + ("" if unit.startswith("{") else f" {unit}")
+    return text
 
 
 def age_text(block: Start | Has) -> str:

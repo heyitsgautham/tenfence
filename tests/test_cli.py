@@ -95,6 +95,7 @@ def test_settings_must_be_whole_numbers_above_0(tmp_path):
     assert load_settings(path) == Settings(1, 1, 1, 0)
     for text in ["", "min_count =", good.replace("min_count = 1", "min_count = 0"),
                  good.replace("min_count = 1", "min_count = true"),
+                 good.replace("min_count = 1", "min_count = 32768"),
                  good.replace("seconds = 0", "seconds = -1"), good.replace("seconds = 0", "seconds = nan")]:
         path.write_text(text)
         with pytest.raises(Stop):

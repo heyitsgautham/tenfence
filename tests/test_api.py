@@ -1,5 +1,6 @@
 """The web routes, and the attack that the replay shows."""
 
+import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from tenfence import api
 from tenfence.attack import as_text, attack
+from tenfence.question import HAS_FIELDS, START_FIELDS, WHEN, parse
 from tenfence.settings import PACKAGE, Stop
 
 WOMEN = {"patient": {"sex": "F"}}
@@ -188,6 +190,31 @@ def test_the_page_has_plain_words_for_each_of_its_fields(client):
     assert len(problems) == 3
     for problem in problems:
         assert f'"{problem.split(" ")[0]}": "The ' in page
+
+
+def test_the_lists_hold_only_shipped_names_and_every_one_can_be_asked(client, tiny_store):
+    tiny_store.execute("INSERT INTO conditions (patient_id, code) VALUES ('P-00', '99999999')")
+    lists = client.get("/lists").json()
+    assert "99999999" not in str(lists) and "QALY" not in str(lists["lab"])
+    assert lists["calendar"] is False
+    assert {"code": "44054006", "name": "type 2 diabetes"} in lists["diagnosis"]
+    assert min(len(lists[kind]) for kind in ("diagnosis", "drug", "lab")) > 100
+    for kind in ("diagnosis", "drug", "lab"):
+        for item in lists[kind]:
+            parse({"has": [{kind: item["code"]}]}, True)
+    for lab in lists["lab"]:
+        assert lab["number"] or lab["texts"]
+        for limit in [{"above": 1}] * lab["number"] + [{"is": text} for text in lab["texts"]]:
+            parse({"start": {"lab": lab["code"], **limit}}, True)
+    for field in ("sex", "race", "ethnicity"):
+        for value in lists[field]:
+            parse({"patient": {field: value}}, True)
+
+
+def test_the_form_knows_every_choice_and_field_of_a_question(client):
+    page = (PACKAGE / "page.html").read_text("utf-8")
+    for name in [*WHEN, *HAS_FIELDS, *START_FIELDS]:
+        assert re.search(rf"\b{name}\b", page), name
 
 
 def test_an_unknown_address_has_our_own_error_shape(client):
