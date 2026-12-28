@@ -35,6 +35,7 @@ No data at hand? `uv run tenfence sample sample` makes 400 test patients, and th
 | Try | You'll see |
 |---|---|
 | `uv run tenfence serve --demo --synthetic-store out` | The attack below, in your browser at `http://127.0.0.1:8000` |
+| `uv run tenfence serve`, then "Ask something else" | Any question about a diagnosis, drug or lab, without writing code |
 | `uv run tenfence break` | 16 bad inputs, and what happens to each |
 | `uv run tenfence verify --data data/coherent-clinical-data-csv` | A second program that shares no code reach the same answer |
 | `uv run python check/measure_guard.py --store out` | How often ordinary questions leak. 30 of 200 studies with the usual rule, 0 with Tenfence |

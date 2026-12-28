@@ -80,13 +80,13 @@ A study closes after 15 answers or 40 refusals.
 - Plain-English questions through an AI model. A misread question gives a wrong count that looks right.
 - Random noise, because the brief wants an exact count.
 - Averages, charts and patient lists. Each can leak.
-- Logins and hosting. It runs on the owner's computer only.
+- Logins and hosting. The app runs on the owner's computer only, and just a recorded replay of the attack is online.
 
 ## AI log
 
 Gautham Krishna led.
 He chose the problem, and had the full guard built when the brief asked only for a paragraph.
-He had three other models judge it.
+He read the main code himself, and had three other models judge it.
 When he cut their instructions to a few lines, they found bugs that every earlier review had missed.
 He also asked for a check against 123 public entries, which exposed an age leak, and he rejected the first version of the one page as unreadable.
 

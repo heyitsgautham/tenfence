@@ -143,6 +143,8 @@ Answer    229 patients
 
 Read the English sentence, because it says what the program understood.
 [questions/template.toml](../questions/template.toml) shows every field.
+A question can start from a drug, a diagnosis or a lab result, such as the first LDL above 130.
+In the browser, "Ask something else" builds the same questions from lists.
 The codes, drug names and units it knows are in [tenfence/rules](../tenfence/rules).
 It takes no question about QALY or DALY, because those two scores add up to about the patient's age, and we store no exact age from 90 up.
 `verify` has its own list of HbA1c units in [check/plain_check.py](../check/plain_check.py), so an HbA1c unit that you add to `units.csv` needs the same edit there.

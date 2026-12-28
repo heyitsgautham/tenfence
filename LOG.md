@@ -22,7 +22,7 @@ Tried and didn't work
 - Keeping any text that 10 patients share. A name typed for 12 patients stayed.
 
 State now
-- Finished. The answer on the hackathon data is 66, 801 tests pass on macOS, and `verify` compares the patients and not only the count.
+- Finished. The answer on the hackathon data is 66, 823 tests pass on macOS, and `verify` compares the patients and not only the count.
 - The replay in `docs/index.html` is online at https://tenfence.vercel.app. A new version needs a new deploy.
 - A second build of the same `--out` folder at the same moment stops with a message and deletes nothing.
 
