@@ -17,6 +17,7 @@ Half are total protein marked g/dL with values of 60 to 80, which only fit g/L.
 Trust that label, and 177 patients with diabetes have a protein above 7.5. Fix it, and 153 do.
 These are the rules that touched a row in this data.
 Every other rule, such as an unknown patient or an impossible date, found 0.
+That includes our HbA1c range of 2 to 20 %, so it didn't move the 66.
 
 | Rule | What we do | Rows | Why |
 |---|---|---:|---|
@@ -27,6 +28,7 @@ Every other rule, such as an unknown patient or an impossible date, found 0.
 | Text that isn't on our list | Withheld | 2,144 | All are ECG recordings, and unlisted text could be a name |
 
 Every lab and drug in this data is on our lists, and no drug has a name and a code that disagree.
+If a name and a code were for two different drugs, we would reject the row, because we can't tell which one is wrong.
 `out/report.md` lists every rule for bad rows, with its reason and row count, and the 9 patients whose rare race became "other".
 
 **Hide.**

@@ -15,6 +15,7 @@ What was done
 - Measured the guard on 200 random studies, e7e19ab, `check/measure_guard.py`.
 - Cut the README and the one page down and moved the manual to `docs/USAGE.md` and the full limits to `docs/DETAILS.md`, 97d7f32.
 - Wrote the replay as one page without a server, 898e9a1, `check/replay_page.py` and `docs/index.html`.
+- Closed the last round's findings. A drug row whose name and code are two different drugs is now rejected, in both programs. An ID number under 6 digits blocks a code only on its own patient's row. A change in `tenfence/rules/*.csv` starts a fresh study.
 
 Tried and didn't work
 - Searching the store's bytes for leaked names. DuckDB compresses text, so 0 of 3,539 addresses were found in a file that held them all.
@@ -22,7 +23,7 @@ Tried and didn't work
 - Keeping any text that 10 patients share. A name typed for 12 patients stayed.
 
 State now
-- Finished. The answer on the hackathon data is 66, 823 tests pass on macOS, and `verify` compares the patients and not only the count.
+- Finished. The answer on the hackathon data is 66, 833 tests pass on macOS, and `verify` compares the patients and not only the count.
 - The replay in `docs/index.html` is online at https://tenfence.vercel.app. A new version needs a new deploy.
 - A second build of the same `--out` folder at the same moment stops with a message and deletes nothing.
 
