@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import shutil
+import time
 from datetime import date
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from tenfence.scan import scan
 from tenfence.settings import QUESTIONS, Settings, Stop
 from tenfence.store import STORE_FILE, open_store
 
+STILL_RUNNING = 600  # seconds, when a run on the hackathon data takes about 10
 # macOS adds .DS_Store to any folder you open in Finder.
 OUR_FILES = {STORE_FILE, report.REPORT_FILE, report.LOG_FILE, ".DS_Store"}
 
@@ -37,8 +39,7 @@ def build(
         raise Stop(f"{out} holds other files, so nothing was written. Choose another --out folder.")
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.parent / f".{out.name}-tenfence"  # one name, so we never delete another folder
-    if temporary.exists():  # from a run that was killed
-        shutil.rmtree(temporary)
+    remove_old(temporary)
     temporary.mkdir(mode=0o700)  # only the owner may look inside
     try:
         new = temporary / "new"
@@ -61,6 +62,16 @@ def build(
     finally:
         shutil.rmtree(temporary)
     return balances
+
+
+def remove_old(temporary: Path) -> None:
+    """Delete what a killed run left, but never a folder that is not ours or that a run still uses."""
+    if not temporary.exists():
+        return
+    ours = temporary.is_dir() and {item.name for item in temporary.iterdir()} <= {"new", "old"}
+    if not ours or time.time() - temporary.stat().st_mtime < STILL_RUNNING:
+        raise Stop(f"{temporary} exists, so another run may be using it. If none is, delete it and run again.")
+    shutil.rmtree(temporary)
 
 
 def last_day_kept(con) -> str:

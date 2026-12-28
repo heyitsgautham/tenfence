@@ -145,7 +145,7 @@ def check(folder: Path, as_of: date) -> tuple[set[str], dict[str, int]]:
         patient = patient_id(patient)
         if patient in births and code == DIABETES:
             # A blank date still counts, because the question takes a diagnosis from any date.
-            if not start or event_date(start, births[patient], as_of):
+            if start.lower() in ("", "null") or event_date(start, births[patient], as_of):
                 diabetic.add(patient)
 
     known_codes = shipped("drugs", "word").union(

@@ -13,7 +13,6 @@ import pytest
 from conftest import AS_OF
 from edge_people import EDGE_PEOPLE
 
-from tenfence.hide import made_up_id, read_key
 from tenfence.build import build
 from tenfence.count import patients
 from tenfence.hide import made_up_id, read_key
@@ -259,3 +258,9 @@ def test_no_code_holds_the_answer():
         with open(path, "rb") as file:
             words = {token.string.strip("\"'") for token in tokenize.tokenize(file.readline)}
         assert not words & {"65", "66"}, path.name
+
+
+def test_both_programs_read_null_as_a_blank_diagnosis_date(tmp_path, research_question, settings):
+    files = one_patient()
+    files["conditions"][0] |= {"START": "null"}
+    agree(files, tmp_path, research_question, settings, 1)

@@ -199,8 +199,12 @@ def test_a_failed_swap_puts_the_old_store_back(tmp_path, monkeypatch):
 
 
 def test_a_new_run_deletes_only_what_a_killed_run_left(edge_folder, tmp_path, settings):
-    (tmp_path / ".out-tenfence" / "new").mkdir(parents=True)
+    left = tmp_path / ".out-tenfence"
+    (left / "new").mkdir(parents=True)
     (tmp_path / ".out-tenfence-notes").mkdir()  # not ours
+    with pytest.raises(Stop, match="another run may be using it"):  # it is too fresh to delete
+        build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
+    os.utime(left, (0, 0))
     build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
     assert sorted(file.name for file in tmp_path.iterdir()) == [".out-tenfence-notes", "key", "out"]
 
@@ -317,3 +321,12 @@ def test_the_guard_remembers_from_any_folder(edge_folder, tmp_path, monkeypatch,
     cli.main(["ask", str(QUESTIONS / "metformin.toml"), "--out", out])
     assert (tmp_path / "store" / ".tenfence" / "ledger.db").exists()
     assert not list((tmp_path / "one").iterdir()) and not list((tmp_path / "two").iterdir())
+
+
+def test_a_folder_with_our_name_and_other_files_is_never_deleted(edge_folder, tmp_path, settings):
+    (tmp_path / ".out-tenfence").mkdir()
+    (tmp_path / ".out-tenfence" / "thesis.txt").write_text("mine")
+    os.utime(tmp_path / ".out-tenfence", (0, 0))
+    with pytest.raises(Stop, match="another run may be using it"):
+        build(edge_folder, tmp_path / "out", tmp_path / "key", AS_OF, True, settings)
+    assert (tmp_path / ".out-tenfence" / "thesis.txt").read_text() == "mine"

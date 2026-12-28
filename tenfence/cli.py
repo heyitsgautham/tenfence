@@ -48,7 +48,10 @@ def run(args) -> int:
     with open_store(args.out, settings) as con:
         reply = ask(raw, con, args.study, ledger_path(args.out), settings)
     report.add_reply(args.out, reply)
-    return show_reply(reply)
+    code = show_reply(reply)
+    if code == REFUSED:
+        print(f"\nTo see why, as the owner: tenfence ask {RESEARCH_QUESTION} --out {args.out} --explain")
+    return code
 
 
 def ask_one(args) -> int:
