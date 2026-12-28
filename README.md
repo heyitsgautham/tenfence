@@ -7,7 +7,7 @@
 The usual privacy rule hides counts under 10, so it allows both of these.
 Tenfence answers the first and refuses the second, because it checks each new answer against the ones it already gave.
 
-**[Click through the attack in your browser](https://heyitsgautham.github.io/tenfence/)**, recorded from the real program.
+**[Click through the attack in your browser](https://tenfence.vercel.app)**, recorded from the real program.
 
 It turns four raw patient files into one clean, private store, and researchers can only ask it "how many".
 All patients here are synthetic.

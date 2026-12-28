@@ -23,7 +23,7 @@ Tried and didn't work
 
 State now
 - Finished. The answer on the hackathon data is 66, 799 tests pass on macOS, and `verify` compares the patients and not only the count.
-- `docs/index.html` is not published yet, so the replay link in the README does not open.
+- The replay in `docs/index.html` is online at https://tenfence.vercel.app. A new version needs a new deploy.
 - Two builds of the same `--out` folder at the same moment can break each other. The old `out/` survives.
 
 Details: logs/2026-12-28-tenfence-build.md
