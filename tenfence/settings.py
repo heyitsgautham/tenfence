@@ -21,6 +21,9 @@ CODE_SHAPES = {"diagnosis": "[0-9]{6,18}", "drug": "[0-9]{1,7}", "lab": "[0-9]{1
 AGE_SCORES = ("DALY", "QALY")
 
 
+# An ID number this long can't be a code by chance. A shorter one can, such as patient 5640.
+LONG_NUMBER = 6
+
 MAX_MIN_COUNT = 32_767  # the guard counts up to this limit in 16-bit numbers
 
 

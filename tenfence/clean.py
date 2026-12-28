@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from tenfence.load import LAYOUT
 from tenfence.question import ETHNICITIES, RACES
-from tenfence.settings import AGE_SCORES, CODE_SHAPES, Stop, rule_rows, shipped_codes
+from tenfence.settings import AGE_SCORES, CODE_SHAPES, LONG_NUMBER, Stop, rule_rows, shipped_codes
 from tenfence.store import make_table
 
 
@@ -38,8 +38,10 @@ def code_invalid(kind: str) -> Rule:
         fits += " OR CODE IN (FROM listed_labs)"  # such as QALY
     return Rule("code_invalid", "rejected", "CODE",
                 f"({fits}) IS NOT TRUE OR CODE NOT IN (FROM shipped_codes) "
-                "AND replace(CODE, '-', '') IN (FROM id_numbers)",
-                "The code has the wrong shape, or it is the ID number or birth date of a patient.")
+                "AND (replace(CODE, '-', '') IN (FROM long_id_numbers) "
+                "OR one_id(PATIENT) || ' ' || replace(CODE, '-', '') IN (FROM own_id_numbers))",
+                "The code has the wrong shape, or it is the ID number or birth date of a patient. "
+                f"A number under {LONG_NUMBER} digits counts only if it belongs to the patient in the row.")
 
 
 def date_rules(column: str) -> list[Rule]:
@@ -95,12 +97,14 @@ RULES = {
         code_invalid("drug"),
         date_missing("START"),
         *date_rules("START"),
+        Rule("drug_name_and_code_clash", "rejected", "DESCRIPTION", "finding = 'drug_name_and_code_clash'",
+             "The name and the code are for two different drugs, and we can't tell which one is wrong."),
         REPEATED,
         STOP_UNUSABLE,
         Rule("drug_not_listed", "noted", "DESCRIPTION", "len(generics) = 0",
              "Neither the name nor the code is in drugs.csv. Ask for these by their code."),
-        Rule("drug_name_and_code_differ", "noted", "DESCRIPTION", "differ",
-             "The name and the code are for different drugs. One may leave a drug out, so we count both."),
+        Rule("drug_left_out", "noted", "DESCRIPTION", "finding = 'drug_left_out'",
+             "The name and the code share a drug, but one of them leaves another out, so we count all of them."),
     ],
     "observations": [
         UNKNOWN_PATIENT,
@@ -250,8 +254,8 @@ def only_words(text: str) -> str:
 
 def generic_names(
     drugs: dict[str, list[str]], code: str | None, description: str | None
-) -> tuple[list[str], bool]:
-    """Return every generic name that a drug's name or its code gives, and whether the two differ."""
+) -> tuple[list[str], str | None]:
+    """Return every generic name that a drug's name or its code gives, and what is wrong if they differ."""
     # The longest word comes first, so "ethinyl estradiol" is never read as "estradiol".
     named = {only_words(word): generics for word, generics in drugs.items() if not word.isdigit()}
     words = "|".join(sorted(named, key=len, reverse=True))
@@ -261,8 +265,10 @@ def generic_names(
     if "metformin" in text:
         found.add("metformin")
     coded = set(drugs.get(code, []))
-    # When the two differ, one may leave a drug out, so the patient got everything that either says.
-    return sorted(found | coded), bool(found and coded and found != coded)
+    finding = None
+    if found and coded and found != coded:
+        finding = "drug_left_out" if found & coded else "drug_name_and_code_clash"
+    return sorted(found | coded), finding
 
 
 def clean(con, as_of: date) -> None:
@@ -295,10 +301,15 @@ def clean(con, as_of: date) -> None:
 
 def find_id_numbers(con) -> None:
     """List the digits of ID numbers and birth dates, because one typed as a code looks like a code."""
-    con.execute("""
-        CREATE TABLE id_numbers AS SELECT DISTINCT
+    con.execute(f"""
+        CREATE TABLE id_numbers AS SELECT one_id(Id) AS patient,
             regexp_replace(unnest([Id, SSN, DRIVERS, PASSPORT, left(BIRTHDATE, 10)]), '[^0-9]', '', 'g') AS number
-        FROM raw_patients""")
+        FROM raw_patients;
+        CREATE TABLE long_id_numbers AS
+            SELECT DISTINCT number FROM id_numbers WHERE len(number) >= {LONG_NUMBER};
+        CREATE TABLE own_id_numbers AS
+            SELECT DISTINCT patient || ' ' || number FROM id_numbers WHERE patient IS NOT NULL AND number <> '';
+        DROP TABLE id_numbers""")
     # A code that we ship stays, because it can equal somebody's number by chance.
     make_table(con, "shipped_codes", {"code": "TEXT"}, [(code,) for code in shipped_codes()])
 
@@ -373,7 +384,7 @@ def clean_conditions(con) -> None:
 def clean_medications(con) -> None:
     drugs = read_drugs()
     described = con.execute("SELECT DISTINCT CODE, DESCRIPTION FROM raw_medications").fetchall()
-    make_table(con, "drug_names", {"drug_code": "TEXT", "described": "TEXT", "generics": "TEXT[]", "differ": "BOOLEAN"},
+    make_table(con, "drug_names", {"drug_code": "TEXT", "described": "TEXT", "generics": "TEXT[]", "finding": "TEXT"},
                [(*drug, *generic_names(drugs, *drug)) for drug in described])
     check_rows(con, "medications", f"""
         SELECT *, {first_row("medications")}, to_day(START) AS day, {STOP_DAY}
@@ -381,7 +392,7 @@ def clean_medications(con) -> None:
         JOIN drug_names ON drug_code IS NOT DISTINCT FROM CODE
                        AND described IS NOT DISTINCT FROM DESCRIPTION""")
     keep_rows(con, "medications", """
-        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, generics, differ, birth, death,
+        known_patient AS patient, one_id(ENCOUNTER) AS encounter, CODE AS code, generics, finding, birth, death,
         day, stop_day""")
 
 

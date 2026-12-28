@@ -23,7 +23,6 @@ BRANDS = re.compile(
     r"|synjardy|trijardy|velmetia|vipdomet|vokanamet|xigduo|zituvimet)\b"
 )
 # The RxNorm codes of metformin and of every product with it, as listed on 27 Dec 2026.
-# When the code and the name disagree, the patient got what either one says.
 METFORMIN_CODES = set((Path(__file__).parent / "metformin_codes.txt").read_text("utf-8").split())
 RULES = Path(__file__).parents[1] / "tenfence" / "rules"  # the shipped lists are data, not code
 
@@ -118,9 +117,27 @@ def shipped(name: str, column: str) -> set[str]:
         return {row[column] for row in csv.DictReader(file)}
 
 
-def is_metformin(name: str, code: str) -> bool:
-    words = " ".join(re.findall("[a-z0-9]+", name.lower()))  # also removes double spaces
-    return code in METFORMIN_CODES or "metformin" in words or bool(BRANDS.search(words))
+def plain_words(text: str) -> str:
+    return " ".join(re.findall("[a-z0-9]+", text.lower()))  # also removes double spaces
+
+
+def drug_list() -> dict[str, set[str]]:
+    """Return the drugs in every name and code on the shipped list."""
+    with open(RULES / "drugs.csv", encoding="utf-8", newline="") as file:
+        return {plain_words(row["word"]): set(row["generic"].split("|")) for row in csv.DictReader(file)}
+
+
+def is_metformin(name: str, code: str, drugs: dict[str, set[str]]) -> bool:
+    """Return whether the name or the code says metformin, unless they are for two different drugs."""
+    words = plain_words(name)
+    named = set().union(*(drugs[word] for word in drugs if not word.isdigit() and f" {word} " in f" {words} "))
+    if "metformin" in words or BRANDS.search(words):
+        named.add("metformin")
+    coded = {"metformin"} if code in METFORMIN_CODES else set()
+    coded |= drugs.get(code, set())
+    if named and coded and not named & coded:
+        return False  # we can't tell which one is wrong
+    return "metformin" in named | coded
 
 
 def age_on(day: date, birth: date) -> int:
@@ -133,10 +150,15 @@ def check(folder: Path, as_of: date) -> tuple[set[str], dict[str, int]]:
     counts = {}
 
     births = {}  # every known patient, with None for a birth date we can't use
-    identifiers = set()  # the digits of every ID number, which must not pass as a drug code
+    # The digits of ID numbers, which must not pass as a drug code. A number under 6 digits can equal
+    # a code by chance, so it counts only for the patient it belongs to.
+    long_numbers, own_numbers = set(), set()
     columns = ["Id", "BIRTHDATE", "SSN", "DRIVERS", "PASSPORT"]
     for patient, birth, *numbers in read(folder, "patients", columns, counts):
-        identifiers |= {digits(number) for number in [patient, *numbers]}
+        for number in map(digits, [patient, birth[:10], *numbers]):
+            own_numbers.add((patient_id(patient), number))
+            if len(number) >= 6:
+                long_numbers.add(number)
         if patient and patient_id(patient) not in births:
             births[patient_id(patient)] = real_date(birth, as_of)
 
@@ -150,15 +172,19 @@ def check(folder: Path, as_of: date) -> tuple[set[str], dict[str, int]]:
 
     known_codes = shipped("drugs", "word").union(
         *(shipped(name, "code") for name in ["diagnoses", "units", "texts"]))
+    drugs = drug_list()
+    metformin = {}  # the reply for each name and code, because most rows repeat one
     first_start = {}
     columns = ["PATIENT", "CODE", "DESCRIPTION", "START"]
     for patient, code, drug, start in read(folder, "medications", columns, counts):
         patient = patient_id(patient)
         if patient not in births or not re.fullmatch(r"[0-9]{1,7}", code):
             continue
-        if code in identifiers and code not in known_codes:
+        if code not in known_codes and (code in long_numbers or (patient, code) in own_numbers):
             continue
-        if is_metformin(drug, code):
+        if (drug, code) not in metformin:
+            metformin[drug, code] = is_metformin(drug, code, drugs)
+        if metformin[drug, code]:
             day = event_date(start, births[patient], as_of)
             if day and day < first_start.get(patient, date.max):
                 first_start[patient] = day

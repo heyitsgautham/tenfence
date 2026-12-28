@@ -10,7 +10,7 @@ from pathlib import Path
 
 from tenfence.hide import PREFIXES
 from tenfence.question import ETHNICITIES, RACES
-from tenfence.settings import CODE_SHAPES, rule_rows, shipped_codes
+from tenfence.settings import CODE_SHAPES, LONG_NUMBER, rule_rows, shipped_codes
 
 UNITS = {row["unit"] for row in rule_rows("units.csv")}
 OTHER_LABS = "|".join({row["code"] for row in rule_rows("units.csv") if row["code"].isalpha()})
@@ -78,10 +78,14 @@ def fits(cell: str, allowed: str | set | None) -> bool:
 
 
 def id_numbers(con) -> set[str]:
-    """Return the digits of every patient's ID numbers and birth date, whatever their length."""
+    """Return the digits of every patient's long ID numbers and birth date.
+
+    A short one can equal a code by chance, so clean.py checks those against the row's own patient.
+    """
     rows = con.execute(
         "SELECT unnest([Id, SSN, DRIVERS, PASSPORT, left(BIRTHDATE, 10)]) FROM raw_patients").fetchall()
-    return {re.sub("[^0-9]", "", text) for (text,) in rows if text}
+    numbers = {re.sub("[^0-9]", "", text) for (text,) in rows if text}
+    return {number for number in numbers if len(number) >= LONG_NUMBER}
 
 
 def raw_identifiers(con) -> set[str]:

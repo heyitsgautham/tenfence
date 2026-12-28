@@ -58,7 +58,8 @@ CASES = {
         "date_before_birth": {"START": "1980-04-30"},
         "stop_unusable": {"STOP": "2026-12-28"},
         "drug_not_listed": {"DESCRIPTION": "Ann Smith", "CODE": "123"},
-        "drug_name_and_code_differ": {"DESCRIPTION": "Lisinopril 10 MG"},
+        "drug_name_and_code_clash": {"DESCRIPTION": "Lisinopril 10 MG"},
+        "drug_left_out": {"DESCRIPTION": "Glipizide 2.5 MG", "CODE": "861731"},
     }),
     "observations": (RESULT, {
         "unknown_patient": {"PATIENT": "p9"},
@@ -285,6 +286,13 @@ def test_a_shipped_code_stays_even_when_somebody_has_that_id(tmp_path):
     assert con.execute("SELECT rule FROM row_log").fetchall() == []
 
 
+def test_a_short_id_number_is_only_a_problem_on_its_own_patients_row(tmp_path):
+    people = [PATIENT | {"Id": number} for number in ("5640", "5641")]
+    drugs = [DRUG | {"PATIENT": "5640", "CODE": code} for code in ("5640", "5641")]
+    con, _ = cleaned(tmp_path, patients=people, medications=drugs)
+    assert con.execute("SELECT position, rule FROM row_log").fetchall() == [(1, "code_invalid")]
+
+
 def test_a_value_nobody_can_ask_about_is_withheld(tmp_path):
     con, _ = cleaned(tmp_path, observations=[RESULT | {"CODE": "99999-9"}])
     assert con.execute("SELECT number, unit, text_value FROM clean_observations").fetchall() == [
@@ -324,6 +332,19 @@ def test_a_wrong_line_in_units_csv_stops_with_its_number(change, monkeypatch):
         read_units()
 
 
+@pytest.mark.parametrize("code, description, finding", [
+    ("860975", "Metformin 500 MG", None),
+    ("860975", "White tablet", None),
+    ("1", "Metformin 500 MG", None),
+    ("861731", "Glipizide 2.5 MG", "drug_left_out"),
+    ("860975", "Actoplus Met", "drug_left_out"),
+    ("860975", "Lisinopril 10 MG", "drug_name_and_code_clash"),
+    ("314076", "Metformin 500 MG", "drug_name_and_code_clash"),
+])
+def test_a_name_and_a_code_clash_only_when_they_share_no_drug(code, description, finding):
+    assert generic_names(read_drugs(), code, description)[1] == finding
+
+
 @pytest.mark.parametrize("code, description, expected", [
     ("1", "24 HR Metformin hydrochloride 500 MG", ["metformin"]),
     ("1", "Glipizide 2.5 MG / metFORMIN 250 MG", ["glipizide", "metformin"]),
@@ -336,7 +357,6 @@ def test_a_wrong_line_in_units_csv_stops_with_its_number(change, monkeypatch):
     ("860975", None, ["metformin"]),
     ("861731", "Ann Smith", ["glipizide", "metformin"]),
     ("861731", "Glipizide 2.5 MG", ["glipizide", "metformin"]),  # the name leaves one out
-    ("860975", "Lisinopril 10 MG", ["lisinopril", "metformin"]),  # they disagree, so take both
     ("1", "Ann Smith 860975 MG", []),  # a code counts only in the code column
     ("1", None, []),
 ])

@@ -179,10 +179,11 @@ def test_both_programs_read_an_odd_result_right(
          {"DESCRIPTION": "metformin_er"}, {"DESCRIPTION": "Actoplus  Met"},
          {"DESCRIPTION": "Zituvimet"}, {"DESCRIPTION": ""}, {"DESCRIPTION": "White tablet"},
          {"DESCRIPTION": "", "CODE": "861025"}, {"CODE": "1"},
-         # When the code and the name disagree, the patient got what either one says.
-         {"DESCRIPTION": "Actos"}, {"DESCRIPTION": "Glipizide 2.5 MG", "CODE": "861731"},
-         {"CODE": "314076"}]),
-    (0, [{"DESCRIPTION": "", "CODE": "314076"}, {"DESCRIPTION": "Actos", "CODE": "314076"}]),
+         # The name and the code share a drug, and one of them leaves the other drug out.
+         {"DESCRIPTION": "Actoplus Met"}, {"DESCRIPTION": "Glipizide 2.5 MG", "CODE": "861731"}]),
+    (0, [{"DESCRIPTION": "", "CODE": "314076"}, {"DESCRIPTION": "Actos", "CODE": "314076"},
+         # The name and the code are for two different drugs, so nobody can tell which one is wrong.
+         {"DESCRIPTION": "Actos"}, {"CODE": "314076"}]),
 ])
 def test_both_programs_read_an_odd_drug_right(
         answer, changes, tmp_path, research_question, settings):
@@ -205,7 +206,7 @@ def test_a_number_has_at_most_7_digits_before_the_point():
     ("SSN", "99-00-001", "9900001", 0),
     ("Id", "local-21", "21", 0),
     ("DRIVERS", "S9900001", "9900002", 1),
-    ("DRIVERS", "S314076", "314076", 1),  # a listed code stays a code
+    ("DRIVERS", "S861025", "861025", 1),  # a listed code stays a code
 ])
 def test_both_programs_refuse_an_id_number_as_a_drug_code(
         column, number, code, answer, tmp_path, research_question, settings):
@@ -216,6 +217,15 @@ def test_both_programs_refuse_an_id_number_as_a_drug_code(
             files[name][0]["PATIENT"] = number
     files["medications"][0]["CODE"] = code
     agree(files, tmp_path, research_question, settings, answer)
+
+
+def test_both_programs_keep_a_code_that_equals_the_short_id_of_somebody_else(
+        tmp_path, research_question, settings):
+    files = one_patient()
+    add_patient(files, 2, "1975-01-01")
+    files["patients"][-1]["Id"] = "5640"
+    files["medications"][0]["CODE"] = "5640"
+    agree(files, tmp_path, research_question, settings, answer=1)
 
 
 def test_both_programs_keep_capitals_apart_unless_the_id_is_a_uuid(
