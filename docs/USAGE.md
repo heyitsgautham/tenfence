@@ -70,6 +70,12 @@ We therefore made up 26 test people, and there each change moves the answer.
 
 `uv run pytest tests/test_answers.py` checks the last column.
 
+Our cleaning does not move the 66 either.
+We counted again on the raw files with no cleaning at all, with repeats removed, with metformin found by code only, without results dated after death, and without prescriptions that stop before they start.
+Each gives 66.
+SafeCohort, another public entry, gave us the idea to check this.
+Cleaning matters for other questions, such as the protein one, which moves from 177 to 153.
+
 ### With pip
 
 This needs Python 3.12 or later.
