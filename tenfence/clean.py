@@ -155,6 +155,9 @@ COUNTED_ONLY = [
      "We can't tell which is right, so we keep them all."),
     ("unit_respelled", "observations", "clean_observations WHERE finding = 'unit_respelled'",
      "The unit label is another spelling of the standard unit."),
+    *[(f"{column}_blank", "patients", f"(SELECT NULL AS code FROM clean_patients WHERE {column} IS NULL)",
+       "The field is blank, or we blanked it, so the patient matches no question about it.")
+      for column in ("sex", "race", "ethnicity", "birth")],
     *[(f"rare_{column}", "patients",
        f"""(SELECT NULL AS code FROM clean_patients c JOIN hidden_patients ON raw = patient
             JOIN truth.patients t USING (patient_id) WHERE c.{column} IS DISTINCT FROM t.{column})""",

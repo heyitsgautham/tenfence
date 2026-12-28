@@ -310,7 +310,7 @@ def test_counted_only_items_count_the_right_rows(tmp_path):
                                    urine | {"VALUE": "Cloudy urine (finding)"},
                                    urine | {"VALUE": "Foul smelling urine (finding)"}])
     counts = {f"{item} {file}": con.execute(f"SELECT count(*) FROM {rows}").fetchone()[0]
-              for item, file, rows, _ in COUNTED_ONLY if not item.startswith("rare_")}
+              for item, file, rows, _ in COUNTED_ONLY if file != "patients"}
     assert list(counts.values()) == [1, 2, 1, 1, 0]
 
 
@@ -386,3 +386,11 @@ def test_a_copy_of_a_reused_id_is_rejected_too(tmp_path):
 def test_percent_written_out_is_a_unit_of_hba1c(tmp_path):
     con, _ = cleaned(tmp_path, observations=[RESULT | {"UNITS": "percent"}])
     assert con.execute("SELECT number, unit FROM clean_observations").fetchall() == [(6.5, "%")]
+
+
+def test_blank_details_of_a_patient_are_counted(tmp_path):
+    con, _ = cleaned(tmp_path, patients=[
+        PATIENT | {"GENDER": "", "BIRTHDATE": "", "RACE": "white", "ETHNICITY": "nonhispanic"}])
+    counted = {item: con.execute(f"SELECT count(*) FROM {rows}").fetchone()[0]
+               for item, file, rows, _ in COUNTED_ONLY if item.endswith("_blank") and file == "patients"}
+    assert counted == {"sex_blank": 1, "race_blank": 0, "ethnicity_blank": 0, "birth_blank": 1}
