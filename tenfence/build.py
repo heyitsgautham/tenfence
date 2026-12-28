@@ -17,7 +17,7 @@ from tenfence.load import load
 from tenfence.question import parse, read_file
 from tenfence.report import Balance
 from tenfence.scan import scan
-from tenfence.settings import QUESTIONS, Settings, Stop
+from tenfence.settings import QUESTIONS, RULES, Settings, Stop
 from tenfence.store import STORE_FILE, open_store
 
 STILL_RUNNING = 600  # seconds, when a run on the hackathon data takes about 10
@@ -88,10 +88,10 @@ def last_day_kept(con) -> str:
 
 
 def dataset_id(data: Path, files, key: bytes, limits: str) -> str:
-    """Return a keyed hash of the raw files and the limits, so a change in either starts a new ledger."""
+    """Return a keyed hash of the raw files, our lists and the limits, so any change starts a new ledger."""
     total = hmac.new(key, limits.encode(), "sha256")
-    for file in files:
-        with open(data / f"{file}.csv", "rb") as content:
+    for path in [*(data / f"{file}.csv" for file in files), *sorted(RULES.glob("*.csv"))]:
+        with open(path, "rb") as content:
             total.update(hashlib.file_digest(content, "sha256").digest())
     return total.hexdigest()
 

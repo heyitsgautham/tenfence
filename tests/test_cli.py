@@ -157,6 +157,14 @@ def test_run_prints_the_balance_and_writes_the_reply(edge_folder, tmp_path, monk
     assert cli.main([*command, "--no-shift"]) == 0  # the same data and answer, so the study goes on
 
 
+def test_a_change_in_our_lists_gets_another_dataset_id(edge_folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(building, "RULES", tmp_path)
+    (tmp_path / "drugs.csv").write_text("word,generic\n")
+    before = building.dataset_id(edge_folder, ["patients"], b"k", "10")
+    (tmp_path / "drugs.csv").write_text("word,generic\nactos,pioglitazone\n")
+    assert building.dataset_id(edge_folder, ["patients"], b"k", "10") != before
+
+
 def test_other_data_or_another_limit_gets_another_dataset_id(edge_folder, tmp_path):
     for name in ("patients", "conditions"):
         (tmp_path / f"{name}.csv").write_bytes((edge_folder / f"{name}.csv").read_bytes())
